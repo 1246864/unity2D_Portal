@@ -17,6 +17,11 @@ namespace Platformer
         [Tooltip("接收当前玩家放门请求的 PortalPair；玩家实例必须与 PortalPair.player 一致")]
         public PortalPair portalPair;
 
+        [Header("传送门枪")]
+        [InspectorName("同色发射冷却（秒）")]
+        [Tooltip("同一种颜色两次发射的最小间隔；A/B 独立计时，0 = 不限制")]
+        [Min(0f)] public float sameColorShotCooldown = 0.5f;
+
         PlayerController2D _player;
         bool _hasInputBaseline;
         bool _inputBaseline;
@@ -31,6 +36,8 @@ namespace Platformer
         readonly bool[] _mouseHeld = new bool[3];
         readonly bool[] _mousePressed = new bool[3];
         readonly bool[] _mouseReleased = new bool[3];
+        float _lastPortalShotTimeA = float.NegativeInfinity;
+        float _lastPortalShotTimeB = float.NegativeInfinity;
 
         public Vector3 MousePosition { get; private set; }
         public Vector2 MouseDelta { get; private set; }
@@ -108,8 +115,22 @@ namespace Platformer
                 ? target.CenterPoint.transform.position
                 : target.transform.position;
             Vector2 mouseTarget = MouseWorldPosition;
-            if (placeA) portalPair.TryPlacePortal(CaptureGroupSide.A, origin, mouseTarget);
-            if (placeB) portalPair.TryPlacePortal(CaptureGroupSide.B, origin, mouseTarget);
+            if (placeA && TryBeginPortalShot(CaptureGroupSide.A))
+                portalPair.TryPlacePortal(CaptureGroupSide.A, origin, mouseTarget);
+            if (placeB && TryBeginPortalShot(CaptureGroupSide.B))
+                portalPair.TryPlacePortal(CaptureGroupSide.B, origin, mouseTarget);
+        }
+
+        bool TryBeginPortalShot(CaptureGroupSide side)
+        {
+            float lastShotTime = side == CaptureGroupSide.A
+                ? _lastPortalShotTimeA : _lastPortalShotTimeB;
+            float now = Time.time;
+            if (now - lastShotTime < Mathf.Max(0f, sameColorShotCooldown)) return false;
+
+            if (side == CaptureGroupSide.A) _lastPortalShotTimeA = now;
+            else _lastPortalShotTimeB = now;
+            return true;
         }
 
         protected override void OnValidate()
