@@ -313,13 +313,6 @@ MonoBehaviour:
   closedNoiseScale: 7
   closedNoiseSpeed: 0.9
   closedFlowSpeed: 2.5
-  oppositeHitFlashDuration: 0.18
-  oppositeHitFlashStrength: 0.16
-  oppositeHitFlashBrightness: 0.12
-  oppositeHitNoiseScale: 7
-  oppositeHitNoiseSpeed: 1.8
-  oppositeHitStripeScale: 28
-  oppositeHitStripeSpeed: 4
 --- !u!1 &631997871911831428
 GameObject:
   m_ObjectHideFlags: 0
@@ -10459,6 +10452,13 @@ MonoBehaviour:
   approachBackPenalty: 10
   placementSurfaceOffset: 0.1
   placementMissDistanceFallback: 50
+  oppositeHitFlashDuration: 0.3
+  oppositeHitFlashStrength: 0
+  oppositeHitFlashBrightness: 1
+  oppositeHitNoiseScale: 7
+  oppositeHitNoiseSpeed: 1.8
+  oppositeHitStripeScale: 5
+  oppositeHitStripeSpeed: 4
   carveTerrain: 1
   carveWidth: 0.8
   carveFrontMargin: 0.1
@@ -11190,13 +11190,6 @@ MonoBehaviour:
   closedNoiseScale: 7
   closedNoiseSpeed: 0.9
   closedFlowSpeed: 2.5
-  oppositeHitFlashDuration: 0.18
-  oppositeHitFlashStrength: 0.16
-  oppositeHitFlashBrightness: 0.12
-  oppositeHitNoiseScale: 7
-  oppositeHitNoiseSpeed: 1.8
-  oppositeHitStripeScale: 28
-  oppositeHitStripeSpeed: 4
 --- !u!1 &8315952767267567692
 GameObject:
   m_ObjectHideFlags: 0

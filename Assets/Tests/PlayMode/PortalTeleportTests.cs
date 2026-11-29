@@ -291,7 +291,7 @@ namespace Platformer.Tests
 
             RaycastHit2D expectedB = Physics2D.Raycast(
                 origin, Vector2.left, Mathf.Infinity, 1 << 8);
-            b.oppositeHitFlashDuration = 0.05f;
+            pair.oppositeHitFlashDuration = 0.05f;
             Assert.AreSame(b.GetComponent<BoxCollider2D>(), expectedB.collider);
             system.ReleaseAllProjectiles();
             Assert.IsFalse(pair.TryPlacePortal(
@@ -312,7 +312,7 @@ namespace Platformer.Tests
             Assert.AreEqual(0, a.OppositeHitFlashCount, "异色直接命中只能闪烁被击中的门。");
             Assert.Greater(materialB.GetFloat("_OppositeFlash"), 0f);
             Assert.Greater(materialB.GetFloat("_OppositeFlashBrightness"), 0f);
-            Assert.AreEqual(b.oppositeHitStripeScale, materialB.GetFloat("_OppositeStripeScale"));
+            Assert.AreEqual(pair.oppositeHitStripeScale, materialB.GetFloat("_OppositeStripeScale"));
             yield return new WaitForSeconds(0.08f);
             Assert.AreEqual(0f, materialB.GetFloat("_OppositeFlash"), "闪光结束后条纹强度应归零。");
             Assert.AreEqual(0f, materialB.GetFloat("_OppositeFlashBrightness"));

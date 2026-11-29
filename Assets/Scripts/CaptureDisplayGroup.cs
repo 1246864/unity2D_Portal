@@ -201,35 +201,6 @@ namespace Platformer
         [Tooltip("单门程序纹理的纵向流光速度")]
         public float closedFlowSpeed = 2.5f;
 
-        [Header("异色命中闪光")]
-        [InspectorName("异色命中闪光时长")]
-        [Tooltip("异色子弹直接命中本门时，条纹闪光持续的时间（秒）")]
-        [Min(0f)] public float oppositeHitFlashDuration = 0.18f;
-
-        [InspectorName("异色命中条纹强度")]
-        [Tooltip("条纹噪音画面与原捕获画面的最大混合强度，建议保持较低")]
-        [Range(0f, 1f)] public float oppositeHitFlashStrength = 0.16f;
-
-        [InspectorName("异色命中闪光亮度")]
-        [Tooltip("闪光期间叠加的门颜色亮度，0 表示只显示条纹混合")]
-        [Range(0f, 1f)] public float oppositeHitFlashBrightness = 0.12f;
-
-        [InspectorName("异色命中噪音缩放")]
-        [Tooltip("闪光条纹使用的噪音缩放")]
-        [Min(0.01f)] public float oppositeHitNoiseScale = 7f;
-
-        [InspectorName("异色命中噪音速度")]
-        [Tooltip("闪光条纹的噪音流动速度")]
-        public float oppositeHitNoiseSpeed = 1.8f;
-
-        [InspectorName("异色命中条纹密度")]
-        [Tooltip("闪光期间单位 UV 内的纵向条纹密度")]
-        [Min(0.01f)] public float oppositeHitStripeScale = 28f;
-
-        [InspectorName("异色命中条纹速度")]
-        [Tooltip("闪光期间条纹的纵向流动速度")]
-        public float oppositeHitStripeSpeed = 4f;
-
         /// <summary>门洞高度，由 PortalPair 统一配置的上下遮罩偏移算出。</summary>
         public float PortalHeight => Pair != null ? Pair.PortalHeight : 3f;
 
@@ -698,12 +669,15 @@ namespace Platformer
         /// <summary>异色子弹直接命中本门时，播放一次轻量条纹噪音闪光。</summary>
         public void PlayOppositeHitFlash()
         {
+            PortalPair pair = Pair;
+            float duration = pair != null ? pair.oppositeHitFlashDuration : 0f;
+            float strength = pair != null ? pair.oppositeHitFlashStrength : 0f;
+            float brightness = pair != null ? pair.oppositeHitFlashBrightness : 0f;
             OppositeHitFlashCount++;
             _oppositeFlashElapsed = 0f;
-            _oppositeFlashWeight = oppositeHitFlashDuration > 0f ? 1f : 0f;
+            _oppositeFlashWeight = duration > 0f ? 1f : 0f;
             _isOppositeFlashing = _oppositeFlashWeight > 0f &&
-                                  (oppositeHitFlashStrength > 0f ||
-                                   oppositeHitFlashBrightness > 0f);
+                                  (strength > 0f || brightness > 0f);
             if (!_isOppositeFlashing) _oppositeFlashWeight = 0f;
             EnsureViewMaterial();
             ApplyViewMaterialProperties();
@@ -713,9 +687,11 @@ namespace Platformer
         {
             if (!_isOppositeFlashing) return;
 
+            PortalPair pair = Pair;
+            float duration = pair != null ? pair.oppositeHitFlashDuration : 0f;
             _oppositeFlashElapsed += Time.deltaTime;
-            float t = oppositeHitFlashDuration > 0f
-                ? Mathf.Clamp01(_oppositeFlashElapsed / oppositeHitFlashDuration)
+            float t = duration > 0f
+                ? Mathf.Clamp01(_oppositeFlashElapsed / duration)
                 : 1f;
             _oppositeFlashWeight = 1f - t;
             if (t < 1f) return;
@@ -853,14 +829,21 @@ namespace Platformer
             _viewMaterial.SetFloat(ClosedNoiseScaleId, Mathf.Max(0.01f, closedNoiseScale));
             _viewMaterial.SetFloat(ClosedNoiseSpeedId, closedNoiseSpeed);
             _viewMaterial.SetFloat(ClosedFlowSpeedId, closedFlowSpeed);
+            PortalPair pair = Pair;
             _viewMaterial.SetFloat(OppositeFlashId,
-                Mathf.Clamp01(oppositeHitFlashStrength) * _oppositeFlashWeight);
+                Mathf.Clamp01(pair != null ? pair.oppositeHitFlashStrength : 0f) *
+                _oppositeFlashWeight);
             _viewMaterial.SetFloat(OppositeFlashBrightnessId,
-                Mathf.Clamp01(oppositeHitFlashBrightness) * _oppositeFlashWeight);
-            _viewMaterial.SetFloat(OppositeNoiseScaleId, Mathf.Max(0.01f, oppositeHitNoiseScale));
-            _viewMaterial.SetFloat(OppositeNoiseSpeedId, oppositeHitNoiseSpeed);
-            _viewMaterial.SetFloat(OppositeStripeScaleId, Mathf.Max(0.01f, oppositeHitStripeScale));
-            _viewMaterial.SetFloat(OppositeStripeSpeedId, oppositeHitStripeSpeed);
+                Mathf.Clamp01(pair != null ? pair.oppositeHitFlashBrightness : 0f) *
+                _oppositeFlashWeight);
+            _viewMaterial.SetFloat(OppositeNoiseScaleId,
+                Mathf.Max(0.01f, pair != null ? pair.oppositeHitNoiseScale : 1f));
+            _viewMaterial.SetFloat(OppositeNoiseSpeedId,
+                pair != null ? pair.oppositeHitNoiseSpeed : 0f);
+            _viewMaterial.SetFloat(OppositeStripeScaleId,
+                Mathf.Max(0.01f, pair != null ? pair.oppositeHitStripeScale : 1f));
+            _viewMaterial.SetFloat(OppositeStripeSpeedId,
+                pair != null ? pair.oppositeHitStripeSpeed : 0f);
         }
 
         /// <summary>接收 PortalPair 下发的玩家实例。</summary>

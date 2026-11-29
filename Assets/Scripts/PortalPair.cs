@@ -101,6 +101,35 @@ namespace Platformer
         [Tooltip("射线未命中且无法从相机计算可视范围时使用的子弹射程（世界单位）")]
         [Min(0.01f)] public float placementMissDistanceFallback = 50f;
 
+        [Header("异色命中闪光")]
+        [InspectorName("异色命中闪光时长")]
+        [Tooltip("异色子弹直接命中另一扇门时，条纹闪光持续的时间（秒）")]
+        [Min(0f)] public float oppositeHitFlashDuration = 0.18f;
+
+        [InspectorName("异色命中条纹强度")]
+        [Tooltip("条纹噪音画面与原捕获画面的最大混合强度，建议保持较低")]
+        [Range(0f, 1f)] public float oppositeHitFlashStrength = 0.16f;
+
+        [InspectorName("异色命中闪光亮度")]
+        [Tooltip("闪光期间叠加的门颜色亮度，0 表示只显示条纹混合")]
+        [Range(0f, 1f)] public float oppositeHitFlashBrightness = 0.12f;
+
+        [InspectorName("异色命中噪音缩放")]
+        [Tooltip("闪光条纹使用的噪音缩放")]
+        [Min(0.01f)] public float oppositeHitNoiseScale = 7f;
+
+        [InspectorName("异色命中噪音速度")]
+        [Tooltip("闪光条纹的噪音流动速度")]
+        public float oppositeHitNoiseSpeed = 1.8f;
+
+        [InspectorName("异色命中条纹密度")]
+        [Tooltip("闪光期间单位 UV 内的纵向条纹密度")]
+        [Min(0.01f)] public float oppositeHitStripeScale = 28f;
+
+        [InspectorName("异色命中条纹速度")]
+        [Tooltip("闪光期间条纹的纵向流动速度")]
+        public float oppositeHitStripeSpeed = 4f;
+
         [Header("地形开洞")]
         [InspectorName("启用地形开洞")]
         [Tooltip("传送门激活时，把门洞矩形覆盖到的地形格改为无碰撞，再重建 CompositeCollider2D")]
