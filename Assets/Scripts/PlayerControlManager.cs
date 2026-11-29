@@ -11,9 +11,11 @@ namespace Platformer
     [RequireComponent(typeof(Camera))]
     public class PlayerControlManager : CameraController2D
     {
+        [InspectorName("管理的玩家")]
         [Tooltip("由本组件管理的玩家；留空时从激活相机行为的 Target 解析")]
         public PlayerController2D player;
 
+        [InspectorName("放门请求接收门对")]
         [Tooltip("接收当前玩家放门请求的 PortalPair；玩家实例必须与 PortalPair.player 一致")]
         public PortalPair portalPair;
 

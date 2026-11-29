@@ -9,29 +9,38 @@ namespace Platformer
     [RequireComponent(typeof(Camera))]
     public class CameraFollow2D : CameraBehavior2D
     {
+        [InspectorName("跟随目标")]
         [Tooltip("相机跟随的目标（一般是玩家）")]
         public Transform target;
 
+        [InspectorName("跟随偏移")]
         [Tooltip("相机相对玩家的局部偏移")]
         public Vector2 offset = new Vector2(0f, 1.2f);
 
+        [InspectorName("位置平滑时间")]
         [Tooltip("相机位置追上目标的平滑时间")]
         public float smoothTime = 0.12f;
 
         [Header("旋转跟随")]
+        [InspectorName("旋转平滑时间")]
         [Tooltip("普通状态下相机角度追上玩家显示角度的平滑时间；0 表示硬锁定")]
         [Min(0f)] public float rotationSmoothTime = 0.15f;
 
+        [InspectorName("回正旋转平滑时间")]
         [Tooltip("角色回正时相机角度追上玩家显示角度的平滑时间；越大越迟钝")]
         [Min(0f)] public float realignRotationSmoothTime = 0.25f;
 
         [Header("前瞻")]
+        [InspectorName("启用移动前瞻")]
         [Tooltip("是否按移动方向把相机往前推")]
         public bool useLookAhead = true;
+        [InspectorName("最大前瞻距离")]
         [Tooltip("全速奔跑时的最大水平前瞻距离")]
         public float lookAheadDistance = 1.5f;
+        [InspectorName("前瞻参考速度")]
         [Tooltip("达到最大前瞻所需的水平速度")]
         public float lookAheadSpeedReference = 7f;
+        [InspectorName("前瞻平滑时间")]
         [Tooltip("前瞻偏移的平滑时间")]
         public float lookAheadSmoothTime = 0.4f;
 

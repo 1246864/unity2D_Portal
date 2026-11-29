@@ -135,9 +135,13 @@ namespace Platformer
 
         struct WaveSample
         {
+            [InspectorName("曲线中心点")]
             public Vector2 Center;
+            [InspectorName("曲线法向")]
             public Vector2 Normal;
+            [InspectorName("距起点距离")]
             public float Distance;
+            [InspectorName("采样生成时间")]
             public float BirthTime;
         }
 

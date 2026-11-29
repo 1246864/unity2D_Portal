@@ -17,60 +17,77 @@ namespace Platformer
     public class PortalPair : MonoBehaviour
     {
         [Header("玩家")]
+        [InspectorName("玩家对象")]
         [Tooltip("玩家对象，遮罩朝向和传送都以它为参照")]
         public Transform player;
 
+        [InspectorName("玩家眼睛高度偏移")]
         [Tooltip("眼睛相对玩家中心点的高度（世界单位）")]
         public float playerEyeOffset = 0.4f;
 
         [Header("玩家与相机总控")]
+        [InspectorName("玩家与相机总控")]
         [Tooltip("处理相机镜像和相机传送；留空时从跟随相机解析。放门请求由玩家输入系统直接调用")]
         [FormerlySerializedAs("cameraMirror")]
         public PlayerControlManager playerControl;
 
         [Header("传送")]
+        [InspectorName("传送冷却时间")]
         [Tooltip("传送冷却（秒），一对门共享，避免连续帧反复触发")]
         [Min(0f)] public float teleportCooldown = 0.25f;
 
+        [InspectorName("传送后保留速度")]
         [Tooltip("传送后是否保留速度（两门朝向相同则水平速度取反，相背则保持）")]
         public bool preserveVelocity = true;
 
         [Header("碰撞箱")]
+        [InspectorName("门碰撞箱厚度")]
         [Tooltip("传送门薄碰撞箱的厚度（世界单位）；越薄越依赖连续碰撞")]
         [Min(0.001f)] public float gateThickness = 0.05f;
 
+        [InspectorName("门碰撞接触后移距离")]
         [Tooltip("玩家接触碰撞箱沿传送门开口反方向后退的距离（世界单位），用于减少出口处的重复接触传送；只偏移碰撞体，不移动门本体")]
         [Min(0f)] public float gateContactOffset = 0.04f;
+        [InspectorName("出口额外安全距离")]
         [Tooltip("出口中心碰撞点越过门碰撞箱外表面的额外安全距离（世界单位），范围 0~任意正值；0 表示只保留碰撞体与半径所需间距，过大可能让出口位置明显外移")]
         [Min(0f)] public float exitMargin = 0.03f;
 
         [Header("门洞")]
+        [InspectorName("上遮罩垂直偏移")]
         [Tooltip("上遮罩相对门中心的 Y 偏移（世界单位）；两扇门共用")]
         public float maskTopOffset = 1.5f;
 
+        [InspectorName("下遮罩垂直偏移")]
         [Tooltip("下遮罩相对门中心的 Y 偏移（世界单位）；两扇门共用")]
         public float maskBottomOffset = -1.5f;
 
         [Header("传送门画面尺寸")]
+        [InspectorName("使用动态画面尺寸")]
         [Tooltip("关闭：使用固定 captureWidth × captureHeight；开启：使用主相机视野 × cameraSizeMultiplier")]
         public bool useDynamicSize = false;
 
+        [InspectorName("主相机视野尺寸倍率")]
         [Tooltip("动态模式：X = 宽度相对主相机宽度的倍率，Y = 高度相对主相机高度的倍率")]
         public Vector2 cameraSizeMultiplier = new Vector2(1.2f, 2f);
 
+        [InspectorName("固定捕获宽度")]
         [Tooltip("静态模式：捕获矩形宽度（世界单位）")]
         [Min(0.01f)] public float captureWidth = 50f;
 
+        [InspectorName("固定捕获高度")]
         [Tooltip("静态模式：捕获矩形高度（世界单位）")]
         [Min(0.01f)] public float captureHeight = 50f;
 
         [Header("画面透明仲裁")]
+        [InspectorName("开口法向接近权重")]
         [Tooltip("开口法向距离在接近评分中的权重")]
         [Min(0f)] public float approachNormalWeight = 1f;
 
+        [InspectorName("门面切向接近权重")]
         [Tooltip("沿门面方向的偏移在接近评分中的权重")]
         [Min(0f)] public float approachTangentWeight = 1f;
 
+        [InspectorName("门背接近惩罚")]
         [Tooltip("玩家位于门背面时增加的接近惩罚分")]
         [Min(0f)] public float approachBackPenalty = 10f;
 
@@ -84,15 +101,19 @@ namespace Platformer
         [Min(0.01f)] public float placementMissDistanceFallback = 50f;
 
         [Header("地形开洞")]
+        [InspectorName("启用地形开洞")]
         [Tooltip("传送门激活时，把门洞矩形覆盖到的地形格改为无碰撞，再重建 CompositeCollider2D")]
         public bool carveTerrain = true;
 
+        [InspectorName("开洞纵深")]
         [Tooltip("开洞矩形沿门朝向反方向的长度（世界单位）")]
         [Min(0.01f)] public float carveWidth = 0.5f;
 
+        [InspectorName("开洞前向扩展")]
         [Tooltip("为了让玩家碰撞体能贴到门面，额外向门面方向扩展的长度；0 = 严格从中轴开始")]
         [Min(0f)] public float carveFrontMargin = 0.1f;
 
+        [InspectorName("开洞顶部边距")]
         [Tooltip("开洞顶边向下缩进的距离，保留一条地形碰撞支撑玩家；0 = 与门洞顶边齐平")]
         [Min(0f)] public float carveTopMargin = 0.12f;
 
@@ -128,10 +149,15 @@ namespace Platformer
         /// <summary>一个物理步内的门位姿与速度；角度始终使用物理根节点的 Z 旋转。</summary>
         struct PortalFrameState
         {
+            [InspectorName("位置")]
             public Vector2 Position;
+            [InspectorName("角度")]
             public float Angle;
+            [InspectorName("朝向符号")]
             public float FacingSign;
+            [InspectorName("线速度")]
             public Vector2 LinearVelocity;
+            [InspectorName("角速度")]
             public float AngularVelocity;
 
             public Vector2 Right => DirectionFromUp(Angle - 90f);
@@ -171,12 +197,19 @@ namespace Platformer
 
         sealed class PortalMotion
         {
+            [InspectorName("门显示组")]
             public CaptureDisplayGroup Group;
+            [InspectorName("门碰撞刚体")]
             public Rigidbody2D Body;
+            [InspectorName("上一物理步状态")]
             public PortalFrameState Previous;
+            [InspectorName("当前物理步状态")]
             public PortalFrameState Current;
+            [InspectorName("已有上一物理步状态")]
             public bool HasPrevious;
+            [InspectorName("等待处理门体重定位")]
             public bool RelocationPending;
+            [InspectorName("本物理步发生非连续位移")]
             public bool DiscontinuousThisStep;
         }
 
