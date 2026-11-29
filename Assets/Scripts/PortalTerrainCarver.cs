@@ -88,6 +88,8 @@ namespace Platformer
             public GameObject residualCollider;
             [InspectorName("残余多边形碰撞体")]
             public PolygonCollider2D residualPolygon;
+            [InspectorName("实际裁剪来源（A/B 位掩码）")]
+            public int carveSides;
         }
 
         /// <summary>
@@ -180,6 +182,33 @@ namespace Platformer
         public void RefreshNow()
         {
             Refresh();
+        }
+
+        public bool IsCellCarvedByOtherPortal(
+            Tilemap map, Vector3Int cell, CaptureGroupSide side)
+        {
+            if (map != terrain || !_carved.TryGetValue(cell, out CarvedCell entry)) return false;
+            CaptureGroupSide other = side == CaptureGroupSide.A
+                ? CaptureGroupSide.B : CaptureGroupSide.A;
+            return (entry.carveSides & (1 << (int)other)) != 0;
+        }
+
+        internal int GetPortalColliderSides(Collider2D collider)
+        {
+            if (collider == null) return 0;
+
+            int sides = 0;
+            foreach (var pair in _openPortals)
+            {
+                if (pair.Key != null && pair.Value.backfill == collider)
+                    sides |= 1 << (int)pair.Key.side;
+            }
+            foreach (var pair in _carved)
+            {
+                if (pair.Value.residualPolygon == collider)
+                    sides |= pair.Value.carveSides;
+            }
+            return sides;
         }
 
         void Refresh()
@@ -455,10 +484,27 @@ namespace Platformer
                 }
 
                 float originalArea = 0f;
+                foreach (Vector2[] shape in worldShapes)
+                    originalArea += Mathf.Abs(SignedArea(shape));
+
+                // 每个门洞分别与原始形状比较，保证重叠裁剪也能记录完整的 A/B 来源。
+                int carveSides = 0;
+                foreach (CarveRect rect in rects)
+                {
+                    var singleCarve = new List<Vector2[]>();
+                    foreach (Vector2[] shape in worldShapes)
+                        SubtractRect(shape, rect, singleCarve);
+
+                    float singleArea = 0f;
+                    foreach (Vector2[] shape in singleCarve)
+                        singleArea += Mathf.Abs(SignedArea(shape));
+                    if (originalArea - singleArea > 0.0001f)
+                        carveSides |= 1 << (int)rect.portal.side;
+                }
+
                 var remaining = new List<Vector2[]>();
                 foreach (Vector2[] shape in worldShapes)
                 {
-                    originalArea += Mathf.Abs(SignedArea(shape));
                     var pieces = new List<Vector2[]> { shape };
                     foreach (CarveRect rect in rects)
                     {
@@ -487,6 +533,7 @@ namespace Platformer
                     entry = new CarvedCell { originalColliderType = originalType };
                     _carved.Add(cell, entry);
                 }
+                entry.carveSides = carveSides;
 
                 if (terrain.GetColliderType(cell) != Tile.ColliderType.None)
                 {

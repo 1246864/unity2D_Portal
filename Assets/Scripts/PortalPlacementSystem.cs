@@ -17,6 +17,31 @@ namespace Platformer
             _owner = owner;
         }
 
+        internal bool CheckSurfaceBeforeClosing(
+            CaptureGroupSide side, RaycastHit2D hit, ContactFilter2D filter,
+            out bool hitSamePortal)
+        {
+            hitSamePortal = false;
+            Tilemap tilemap = hit.collider != null
+                ? hit.collider.GetComponentInParent<Tilemap>()
+                : null;
+            if (tilemap == null) return true;
+
+            if ((_owner.GetPortalSurfaceSides(hit.collider) & (1 << (int)side)) != 0)
+            {
+                hitSamePortal = true;
+                return false;
+            }
+
+            Vector2 normal = hit.normal;
+            if (normal.sqrMagnitude <= 0.00000001f) return false;
+            normal.Normalize();
+            Vector2 surfacePosition = hit.point;
+            return TryFitContinuousSurface(
+                side, hit, filter, tilemap, normal,
+                ref surfacePosition, out hitSamePortal);
+        }
+
         public bool TryPlace(
             CaptureGroupSide side, RaycastHit2D hit, ContactFilter2D filter)
         {
@@ -34,7 +59,8 @@ namespace Platformer
             if (tilemap != null)
             {
                 if (!TryFitContinuousSurface(
-                        side, hit, filter, tilemap, normal, ref surfacePosition))
+                        side, hit, filter, tilemap, normal,
+                        ref surfacePosition, out _))
                     return false;
             }
             else if (!CanPlaceOnSurface(side, hit))
@@ -54,8 +80,16 @@ namespace Platformer
             group.Facing = nextFacing;
             group.transform.SetPositionAndRotation(targetPosition, targetRotation);
             _owner.NotifyPortalRelocated(group);
-            _owner.SetPortalTerrainState(group, true);
-            group.PlayOpenAnimation();
+            if (!group.gameObject.activeSelf)
+            {
+                // OnEnable 统一登记地形、同步连接并播放一次开门动画。
+                group.gameObject.SetActive(true);
+            }
+            else
+            {
+                _owner.SetPortalTerrainState(group, true);
+                group.PlayOpenAnimation();
+            }
             _owner.RequestCaptureRefresh();
             return true;
         }
@@ -66,11 +100,14 @@ namespace Platformer
             ContactFilter2D filter,
             Tilemap tilemap,
             Vector2 normal,
-            ref Vector2 surfacePosition)
+            ref Vector2 surfacePosition,
+            out bool hitSamePortal)
         {
+            hitSamePortal = false;
             Vector2 tangent = new Vector2(-normal.y, normal.x);
             Vector3Int hitCell = ResolveHitCell(tilemap, hit.point, normal, tangent);
-            if (!CanPlaceTile(side, tilemap.GetTile(hitCell))) return false;
+            if (!CanPlaceTile(side, tilemap.GetTile(hitCell)) ||
+                _owner.IsCellCarvedByOtherPortal(tilemap, hitCell, side)) return false;
 
             float cellStride = CalculateCellStride(tilemap, tangent);
             if (cellStride <= 0.000001f) return false;
@@ -88,7 +125,15 @@ namespace Platformer
                                           tangent * (direction * offset * cellStride);
                     if (!TryProbeSurface(
                             side, filter, tilemap, hit.point, normal, tangent,
-                            samplePoint, out Vector3Int cell)) break;
+                            samplePoint, out Vector3Int cell, out bool probeSamePortal))
+                    {
+                        if (probeSamePortal)
+                        {
+                            hitSamePortal = true;
+                            return false;
+                        }
+                        break;
+                    }
                     if (!AreAdjacent(previousCell, cell)) break;
                     if (!TryGetSurfaceCellInterval(
                             tilemap, cell, hit.point, tangent,
@@ -119,9 +164,22 @@ namespace Platformer
             Vector2 normal,
             Vector2 tangent,
             Vector2 samplePoint,
-            out Vector3Int cell)
+            out Vector3Int cell,
+            out bool hitSamePortal)
         {
             cell = default;
+            hitSamePortal = false;
+            int portalSides = _owner.GetPortalSurfaceSidesAtPoint(samplePoint, normal);
+            int sameMask = 1 << (int)side;
+            int otherMask = 1 << (int)(side == CaptureGroupSide.A
+                ? CaptureGroupSide.B : CaptureGroupSide.A);
+            if ((portalSides & otherMask) != 0) return false;
+            if ((portalSides & sameMask) != 0)
+            {
+                hitSamePortal = true;
+                return false;
+            }
+
             Vector2 origin = samplePoint + normal * ProbeDistance;
             int hitCount = Physics2D.Raycast(
                 origin, -normal, filter, _probeHits, ProbeDistance * 2f);
@@ -135,6 +193,7 @@ namespace Platformer
             {
                 RaycastHit2D candidate = _probeHits[i];
                 if (candidate.collider == null) continue;
+                if (_owner.IsForeignGate(candidate.collider)) continue;
                 if (playerBody != null && candidate.collider.attachedRigidbody == playerBody) continue;
                 if (_owner.player != null &&
                     (candidate.collider.transform == _owner.player ||
@@ -144,14 +203,21 @@ namespace Platformer
                 found = true;
             }
 
-            if (!found || nearest.collider.GetComponentInParent<Tilemap>() != tilemap)
+            if (!found) return false;
+            if ((_owner.GetPortalSurfaceSides(nearest.collider) & (1 << (int)side)) != 0)
+            {
+                hitSamePortal = true;
+                return false;
+            }
+            if (nearest.collider.GetComponentInParent<Tilemap>() != tilemap)
                 return false;
             if (Vector2.Dot(nearest.normal.normalized, normal) < 0.999f) return false;
             if (Mathf.Abs(Vector2.Dot(nearest.point - originalPoint, normal)) >
                 SurfaceEpsilon) return false;
 
             cell = ResolveHitCell(tilemap, nearest.point, normal, tangent);
-            return CanPlaceTile(side, tilemap.GetTile(cell));
+            return CanPlaceTile(side, tilemap.GetTile(cell)) &&
+                   !_owner.IsCellCarvedByOtherPortal(tilemap, cell, side);
         }
 
         static Vector3Int ResolveHitCell(
@@ -260,7 +326,7 @@ namespace Platformer
             return deltaX <= 1 && deltaY <= 1 && deltaX + deltaY > 0;
         }
 
-        static bool CanPlaceOnSurface(CaptureGroupSide side, RaycastHit2D hit)
+        internal static bool CanPlaceOnSurface(CaptureGroupSide side, RaycastHit2D hit)
         {
             if (hit.collider == null) return false;
 

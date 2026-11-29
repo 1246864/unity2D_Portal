@@ -12,6 +12,12 @@ Shader "Hidden/Platformer/PortalView"
         _ClosedNoiseScale ("关闭纹理噪音缩放", Float) = 7
         _ClosedNoiseSpeed ("关闭纹理噪音速度", Float) = 0.9
         _ClosedFlowSpeed ("关闭纹理流光速度", Float) = 2.5
+        _OppositeFlash ("异色命中条纹强度", Range(0,1)) = 0
+        _OppositeFlashBrightness ("异色命中闪光亮度", Range(0,1)) = 0
+        _OppositeNoiseScale ("异色命中噪音缩放", Float) = 7
+        _OppositeNoiseSpeed ("异色命中噪音速度", Float) = 1.8
+        _OppositeStripeScale ("异色命中条纹密度", Float) = 28
+        _OppositeStripeSpeed ("异色命中条纹速度", Float) = 4
     }
 
     SubShader
@@ -47,6 +53,12 @@ Shader "Hidden/Platformer/PortalView"
             float _ClosedNoiseScale;
             float _ClosedNoiseSpeed;
             float _ClosedFlowSpeed;
+            float _OppositeFlash;
+            float _OppositeFlashBrightness;
+            float _OppositeNoiseScale;
+            float _OppositeNoiseSpeed;
+            float _OppositeStripeScale;
+            float _OppositeStripeSpeed;
 
             float hash21(float2 p)
             {
@@ -91,6 +103,23 @@ Shader "Hidden/Platformer/PortalView"
                 fixed4 captured = SampleSpriteTexture(captureUv) * input.color;
                 fixed4 closed = ClosedPattern(captureUv, input.color.a);
                 fixed4 result = lerp(closed, captured, saturate(_ConnectionReveal));
+
+                // 异色直接命中时，短暂叠加一层很轻的流动条纹噪音，不改变门画面透明度。
+                float2 flashNoiseUv = captureUv * max(0.01, _OppositeNoiseScale) + float2(
+                    _Time.y * _OppositeNoiseSpeed,
+                    _Time.y * _OppositeNoiseSpeed * 1.31);
+                float flashNoise = noise21(flashNoiseUv) * 0.65 +
+                                   noise21(flashNoiseUv * 2.17 + 13.1) * 0.35;
+                float flashStripe = 0.5 + 0.5 * sin(
+                    (captureUv.y * max(0.01, _OppositeStripeScale) -
+                     _Time.y * _OppositeStripeSpeed + flashNoise * 1.25) * 6.2831853);
+                float flashAmount = saturate(_OppositeFlash);
+                float3 flashColor = _PortalColor.rgb * (0.65 + 0.35 * flashStripe) *
+                                    (0.85 + 0.15 * flashNoise);
+                result.rgb = lerp(result.rgb, flashColor,
+                                  flashAmount * (0.55 + 0.45 * flashStripe));
+                result.rgb += _PortalColor.rgb * saturate(_OppositeFlashBrightness) *
+                              (0.35 + 0.65 * flashStripe) * result.a;
 
                 // 未打通噪音、已连接画面及两者的渐变都只在同一个半幅区域内显示。
                 float2 inside = step(_CaptureUvClip.xy, input.texcoord) *

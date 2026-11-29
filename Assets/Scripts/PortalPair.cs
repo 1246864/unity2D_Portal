@@ -4,6 +4,7 @@
 using System;
 using UnityEngine;
 using UnityEngine.Serialization;
+using UnityEngine.Tilemaps;
 
 namespace Platformer
 {
@@ -705,31 +706,17 @@ namespace Platformer
             if (layerMask == 0) return false;
 
             Vector2 direction = delta.normalized;
-            var filter = new ContactFilter2D
+            var terrainFilter = new ContactFilter2D
             {
                 useLayerMask = true,
                 layerMask = layerMask,
                 useTriggers = false
             };
-            int hitCount = Physics2D.Raycast(
-                origin, direction, filter, _placementHits, Mathf.Infinity);
+            var shotFilter = terrainFilter;
+            shotFilter.layerMask = layerMask | (1 << GateLayer);
 
-            Rigidbody2D playerBody = player.GetComponent<Rigidbody2D>();
-            RaycastHit2D nearest = default;
-            bool found = false;
-            for (int i = 0; i < hitCount; i++)
-            {
-                RaycastHit2D hit = _placementHits[i];
-                if (hit.collider == null) continue;
-                if (hit.collider.attachedRigidbody == playerBody && playerBody != null) continue;
-                if (hit.collider.transform == player || hit.collider.transform.IsChildOf(player)) continue;
-                if (found && hit.distance >= nearest.distance) continue;
-
-                nearest = hit;
-                found = true;
-            }
-
-            if (!found)
+            if (!TryFindNearestPlacementHit(
+                    origin, direction, shotFilter, out RaycastHit2D originalHit))
             {
                 Vector2 missEnd = origin + direction * ResolveMissDistance(origin);
                 if (_projectileSystem != null)
@@ -737,11 +724,124 @@ namespace Platformer
                 return false;
             }
 
-            bool placed = _placementSystem != null &&
-                          _placementSystem.TryPlace(side, nearest, filter);
+            bool placed = false;
+            Action oppositeHitFlash = ResolveOppositeHitFlash(side, originalHit.collider);
+            if (CanAttemptPlacementFromHit(side, originalHit))
+            {
+                bool surfaceReady = _placementSystem.CheckSurfaceBeforeClosing(
+                    side, originalHit, shotFilter, out bool hitSamePortal);
+                if (surfaceReady || hitSamePortal)
+                {
+                    ClosePortalForPlacement(side);
+                    if (TryFindNearestPlacementHit(
+                            origin, direction, terrainFilter, out RaycastHit2D placementHit) &&
+                        CanAttemptPlacementFromHit(side, placementHit))
+                    {
+                        placed = _placementSystem.TryPlace(side, placementHit, terrainFilter);
+                    }
+                }
+            }
+
             if (_projectileSystem != null)
-                _projectileSystem.Launch(side, origin, nearest.point, true);
+                _projectileSystem.Launch(side, origin, originalHit.point, true, oppositeHitFlash);
             return placed;
+        }
+
+        bool TryFindNearestPlacementHit(
+            Vector2 origin, Vector2 direction, ContactFilter2D filter,
+            out RaycastHit2D nearest)
+        {
+            int hitCount = Physics2D.Raycast(
+                origin, direction, filter, _placementHits, Mathf.Infinity);
+
+            Rigidbody2D playerBody = player.GetComponent<Rigidbody2D>();
+            nearest = default;
+            bool found = false;
+            for (int i = 0; i < hitCount; i++)
+            {
+                RaycastHit2D hit = _placementHits[i];
+                if (hit.collider == null) continue;
+                if (IsForeignGate(hit.collider)) continue;
+                if (hit.collider.attachedRigidbody == playerBody && playerBody != null) continue;
+                if (hit.collider.transform == player || hit.collider.transform.IsChildOf(player)) continue;
+                if (found && hit.distance >= nearest.distance) continue;
+
+                nearest = hit;
+                found = true;
+            }
+            return found;
+        }
+
+        Action ResolveOppositeHitFlash(CaptureGroupSide shotSide, Collider2D collider)
+        {
+            CaptureDisplayGroup target = null;
+            if (shotSide == CaptureGroupSide.A && collider == _gateB) target = _groupB;
+            else if (shotSide == CaptureGroupSide.B && collider == _gateA) target = _groupA;
+            return target != null ? target.PlayOppositeHitFlash : (Action)null;
+        }
+
+        bool CanAttemptPlacementFromHit(CaptureGroupSide side, RaycastHit2D hit)
+        {
+            CaptureGroupSide other = side == CaptureGroupSide.A
+                ? CaptureGroupSide.B : CaptureGroupSide.A;
+            if ((GetPortalSurfaceSides(hit.collider) & (1 << (int)other)) != 0) return false;
+            return _placementSystem != null &&
+                   PortalPlacementSystem.CanPlaceOnSurface(side, hit);
+        }
+
+        internal bool IsForeignGate(Collider2D collider)
+        {
+            return collider.gameObject.layer == GateLayer &&
+                   collider != _gateA && collider != _gateB;
+        }
+
+        internal int GetPortalSurfaceSidesAtPoint(Vector2 point, Vector2 normal)
+        {
+            return GetGateSurfaceSideAtPoint(_gateA, _groupA, point, normal) |
+                   GetGateSurfaceSideAtPoint(_gateB, _groupB, point, normal);
+        }
+
+        int GetGateSurfaceSideAtPoint(
+            BoxCollider2D gate, CaptureDisplayGroup group, Vector2 point, Vector2 normal)
+        {
+            if (gate == null || group == null || !gate.enabled ||
+                !group.gameObject.activeInHierarchy) return 0;
+            if (Vector2.Dot(group.OpeningDirection, normal) < 0.999f) return 0;
+
+            Vector2 local = gate.transform.InverseTransformPoint(point);
+            Vector2 delta = local - gate.offset;
+            float normalTolerance = gate.size.x * 0.5f +
+                                    Mathf.Max(0f, placementSurfaceOffset) + 0.05f;
+            if (Mathf.Abs(delta.x) > normalTolerance ||
+                Mathf.Abs(delta.y) > gate.size.y * 0.5f + 0.001f) return 0;
+            return 1 << (int)group.side;
+        }
+
+        internal int GetPortalSurfaceSides(Collider2D collider)
+        {
+            if (collider == null) return 0;
+
+            int sides = 0;
+            if (collider == _gateA) sides |= 1 << (int)CaptureGroupSide.A;
+            if (collider == _gateB) sides |= 1 << (int)CaptureGroupSide.B;
+            if (_terrainCarver != null)
+                sides |= _terrainCarver.GetPortalColliderSides(collider);
+            return sides;
+        }
+
+        void ClosePortalForPlacement(CaptureGroupSide side)
+        {
+            CaptureDisplayGroup group = GetGroup(side);
+            if (group != null && group.gameObject.activeSelf)
+                group.gameObject.SetActive(false);
+            Physics2D.SyncTransforms();
+        }
+
+        internal bool IsCellCarvedByOtherPortal(
+            Tilemap tilemap, Vector3Int cell, CaptureGroupSide side)
+        {
+            return _terrainCarver != null &&
+                   _terrainCarver.IsCellCarvedByOtherPortal(tilemap, cell, side);
         }
 
         float ResolveMissDistance(Vector2 origin)
@@ -944,8 +1044,8 @@ namespace Platformer
         }
 
         /// <summary>
-        /// CaptureDisplayGroup 在 OnEnable/OnDisable 时调用：双门连接期间在关卡地形上
-        /// 按门洞矩形开洞，单门或门停用后恢复。传送碰撞箱本身不在这里处理。
+        /// CaptureDisplayGroup 在 OnEnable/OnDisable 时调用：激活门在关卡地形上
+        /// 按门洞矩形开洞，门停用后恢复。异色门在同色重放期间仍保持自己的门洞。
         /// </summary>
         public void SetPortalTerrainState(CaptureDisplayGroup group, bool open)
         {
@@ -954,7 +1054,7 @@ namespace Platformer
 
             EnsureTerrainCarver();
             if (_terrainCarver != null)
-                _terrainCarver.SetPortal(group, open && IsLinked && IsPortalActive(group));
+                _terrainCarver.SetPortal(group, open && IsPortalActive(group));
         }
 
         /// <summary>
@@ -980,9 +1080,9 @@ namespace Platformer
             _terrainCarver.enabled = true;
 
             if (_groupA != null)
-                _terrainCarver.SetPortal(_groupA, IsLinked && IsPortalActive(_groupA));
+                _terrainCarver.SetPortal(_groupA, IsPortalActive(_groupA));
             if (_groupB != null)
-                _terrainCarver.SetPortal(_groupB, IsLinked && IsPortalActive(_groupB));
+                _terrainCarver.SetPortal(_groupB, IsPortalActive(_groupB));
         }
 
         void SyncTerrainCarverPortals()
@@ -999,8 +1099,8 @@ namespace Platformer
                 return;
             }
 
-            _terrainCarver.SetPortal(_groupA, IsLinked && IsPortalActive(_groupA));
-            _terrainCarver.SetPortal(_groupB, IsLinked && IsPortalActive(_groupB));
+            _terrainCarver.SetPortal(_groupA, IsPortalActive(_groupA));
+            _terrainCarver.SetPortal(_groupB, IsPortalActive(_groupB));
         }
 
         void SyncTerrainCarver()

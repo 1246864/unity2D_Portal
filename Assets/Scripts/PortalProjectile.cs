@@ -114,6 +114,7 @@ namespace Platformer
         [Min(16)] public int waveMaxPoints = 512;
 
         Action<PortalProjectile> _completed;
+        Action _impact;
         Vector2 _startPoint;
         Vector2 _endPoint;
         Vector2 _impactPoint;
@@ -167,7 +168,8 @@ namespace Platformer
             Vector2 origin,
             Vector2 endPoint,
             Color color,
-            bool emitImpactOnArrival)
+            bool emitImpactOnArrival,
+            Action impact = null)
         {
             StopAndClear(trailParticles);
             StopAndClear(residualParticles);
@@ -181,6 +183,7 @@ namespace Platformer
             float preDistance = Mathf.Min(impactPreDistance, distance);
             _impactPoint = endPoint - direction * preDistance;
             _emitImpactOnArrival = emitImpactOnArrival;
+            _impact = impact;
             _launched = true;
             _arrived = false;
             _completionSent = false;
@@ -246,6 +249,7 @@ namespace Platformer
         {
             _launched = false;
             _arrived = false;
+            _impact = null;
             _completionSent = false;
             _trailEmissionStarted = false;
             StopAndClear(trailParticles);
@@ -274,6 +278,7 @@ namespace Platformer
                         Vector3.forward, direction);
                 }
                 impactParticles.Play(true);
+                _impact?.Invoke();
             }
         }
 

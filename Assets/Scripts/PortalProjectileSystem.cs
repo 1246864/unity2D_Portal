@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System;
 using UnityEngine;
 using UnityEngine.Pool;
 
@@ -57,7 +58,8 @@ namespace Platformer
             CaptureGroupSide side,
             Vector2 origin,
             Vector2 endPoint,
-            bool emitImpactOnArrival)
+            bool emitImpactOnArrival,
+            Action impact = null)
         {
             if (!isActiveAndEnabled || projectilePrefab == null) return;
             EnsurePool();
@@ -69,7 +71,7 @@ namespace Platformer
             Color color = side == CaptureGroupSide.A
                 ? CaptureDisplayGroup.HintBlue
                 : CaptureDisplayGroup.HintRed;
-            projectile.Launch(origin, endPoint, color, emitImpactOnArrival);
+            projectile.Launch(origin, endPoint, color, emitImpactOnArrival, impact);
         }
 
         /// <summary>立即清理并归还全部活动视觉，不恢复旧射击。</summary>
