@@ -68,14 +68,42 @@ namespace Platformer
                 return false;
             }
 
-            PortalFacing nextFacing = normal.x < 0f ? PortalFacing.Left : PortalFacing.Right;
-            float normalAngle = Mathf.Atan2(normal.y, normal.x) * Mathf.Rad2Deg;
-            float targetAngle = nextFacing == PortalFacing.Left ? normalAngle - 180f : normalAngle;
-            Quaternion targetRotation = Quaternion.Euler(
-                0f, 0f, Mathf.DeltaAngle(0f, targetAngle));
             float surfaceOffset = Mathf.Max(0f, _owner.placementSurfaceOffset);
             Vector3 targetPosition = surfacePosition + normal * surfaceOffset;
             targetPosition.z = group.transform.position.z;
+
+            // 所有位置修正完成后再决定朝向，玩家相对方位以最终门中心为准。
+            PortalFacing nextFacing = normal.x < 0f ? PortalFacing.Left : PortalFacing.Right;
+            if (!IsModeOne(normal))
+            {
+                Vector2 tangent = new Vector2(-normal.y, normal.x);
+                if (_owner.player != null)
+                {
+                    Vector2 toPlayer = (Vector2)_owner.player.position - (Vector2)targetPosition;
+                    float playerProjection = Vector2.Dot(toPlayer, tangent);
+                    if (playerProjection > SurfaceEpsilon)
+                        nextFacing = PortalFacing.Left;
+                    else if (playerProjection < -SurfaceEpsilon)
+                        nextFacing = PortalFacing.Right;
+                }
+
+                CaptureGroupSide otherSide = side == CaptureGroupSide.A
+                    ? CaptureGroupSide.B : CaptureGroupSide.A;
+                CaptureDisplayGroup other = _owner.GetGroup(otherSide);
+                if (other != null && other.gameObject.activeInHierarchy &&
+                    !IsModeOne(other.OpeningDirection))
+                {
+                    // 双门都是模式二时互斥优先，覆盖玩家方位选边结果。
+                    nextFacing = other.Facing == PortalFacing.Left
+                        ? PortalFacing.Right : PortalFacing.Left;
+                }
+            }
+
+            float normalAngle = Mathf.Atan2(normal.y, normal.x) * Mathf.Rad2Deg;
+            // Right 的本地开口为 +X，Left 为 -X；两种分支都保证世界开口等于命中法线。
+            float targetAngle = nextFacing == PortalFacing.Left ? normalAngle - 180f : normalAngle;
+            Quaternion targetRotation = Quaternion.Euler(
+                0f, 0f, Mathf.DeltaAngle(0f, targetAngle));
 
             group.Facing = nextFacing;
             group.transform.SetPositionAndRotation(targetPosition, targetRotation);
@@ -92,6 +120,16 @@ namespace Platformer
             }
             _owner.RequestCaptureRefresh();
             return true;
+        }
+
+        bool IsModeOne(Vector2 normal)
+        {
+            Vector2 tangent = new Vector2(-normal.y, normal.x);
+            float wallAngle = Mathf.Repeat(
+                Mathf.Atan2(tangent.y, tangent.x) * Mathf.Rad2Deg, 360f);
+            float n = Mathf.Clamp(_owner.placementModeAngleN, 0f, 90f);
+            return (wallAngle >= n && wallAngle <= 180f - n) ||
+                   (wallAngle >= 180f + n && wallAngle <= 360f - n);
         }
 
         bool TryFitContinuousSurface(

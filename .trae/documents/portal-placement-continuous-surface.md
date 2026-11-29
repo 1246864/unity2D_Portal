@@ -137,17 +137,66 @@ portalPosition.z  = 原门的世界 Z
 
 默认 `placementSurfaceOffset = 0.1`。该偏移在切线定位之后执行，因此不参与连续表面的长度计算。
 
-## 6. 朝向、失败语义与后续流程
+## 6. 双模式朝向、失败语义与后续流程
 
-门的朝向始终来自原始命中法线 `n`，不会因切线偏移而重新取其他格子的法线，也不会把斜面吸附成竖墙：
+### 6.1 计算顺序
+
+先完成连续表面切线修正和 `placementSurfaceOffset` 离墙偏移，得到最终 `portalPosition`，然后才判断摆放模式并计算 `Facing`、门角度。模式二的玩家相对方位必须以这个最终门中心为基准，不能使用原始命中点。
+
+原始命中法线 `n` 不会因位置偏移而改变，也不会把斜面吸附成竖墙。为避免与法线 `n` 混淆，以下将 `PortalPair.placementModeAngleN` 记为 `N`；该参数在 Inspector 中显示为“摆放模式角度阈值 n”，默认 `30°`，范围 `0~90°`。
+
+墙面切线角为：
+
+```text
+t = (-n.y, n.x)
+wallAngle = Repeat(Atan2(t.y, t.x) * Rad2Deg, 360°)
+```
+
+### 6.2 模式一：偏竖直墙面
+
+当 `wallAngle` 位于 `[N, 180-N]` 或 `[180+N, 360-N]` 时使用模式一，沿用原有选边规则：
 
 ```text
 Facing = n.x < 0 ? Left : Right
+```
+
+该规则保证门的局部 `+Y` 朝高处。
+
+### 6.3 模式二：地面、天花板及其他偏水平表面
+
+其余角度使用模式二。先计算最终门中心指向玩家的向量及其切线投影：
+
+```text
+toPlayer = player.position - portalPosition
+playerProjection = dot(toPlayer, t)
+```
+
+在开口保持朝向 `n` 的前提下，`Facing = Right` 对应局部 `+Y = t`，`Facing = Left` 对应局部 `+Y = -t`。因此：
+
+- `playerProjection > SurfaceEpsilon`：选择 `Left`，让局部 `+Y` 背离玩家。
+- `playerProjection < -SurfaceEpsilon`：选择 `Right`，同样让局部 `+Y` 背离玩家。
+- 投影接近零时保留模式一的默认选边；此时两种选边与玩家方向都近似垂直。
+
+换句话说，模式二让门的局部 `-Y`（门的地面侧）朝向玩家。
+
+若另一扇门已激活且也属于模式二，则强制：
+
+```text
+newFacing = other.Facing == Left ? Right : Left
+```
+
+双门 `Facing` 互斥优先于玩家方位选边。另一门的模式通过其 `OpeningDirection` 还原墙面切线后按同一区间判断，不直接读取 `transform.eulerAngles.z`，避免不同 `Facing` 造成模式误判。
+
+### 6.4 保持开口朝墙外
+
+两种模式最终都使用同一角度公式：
+
+```text
 normalAngle = Atan2(n.y, n.x)
 targetAngle = Facing == Left ? normalAngle - 180° : normalAngle
 ```
 
-所以成功放置后仍有 `OpeningDirection ≈ n`、`BackDirection ≈ -n`。
+`Right` 的本地开口为 `+X`，`Left` 的本地开口为 `-X`，所以成功放置后始终有 `OpeningDirection ≈ n`、`BackDirection ≈ -n`。模式二互斥只改变门沿墙面的正反方向，不会把开口转入墙内。
 
 只有全部校验成功后才依次执行：写 Facing/Transform、通知门发生重定位、启用地形开洞、播放目标门开门动画、请求捕获刷新。任一前置校验失败都不会留下半更新状态。
 
@@ -168,6 +217,10 @@ targetAngle = Facing == Left ? normalAngle - 180° : normalAngle
 - `Placement_Tile_Wall_Requires_Full_Height_And_Offsets_From_Corner`：3 格短墙无法容纳高 4 的门；扩展到 4 格后，从底角命中会把门向上偏移，门中心离墙 0.1，子弹终点仍是原始命中点。
 - `Placement_Tile_Slope_Scans_Tangent_And_Offsets_On_Same_Normal`：单格斜边因实际长度不足而失败；连续斜面满足长度后沿切线偏移，并保持原始斜面法线。
 - `Placement_Tile_Permission_Controls_Placement_And_Preserves_Failure_Workflow`：格子资格拒绝时不放门，但不阻断子弹及命中表现。
-- `Placement_Aligns_Opening_With_Wall_Ground_Ceiling_And_Slope`：普通墙面、地面、天花板和斜面仍按法线对齐，并应用相同的离墙距离。
+- `Placement_Aligns_Opening_With_Wall_Ground_Ceiling_And_Slope`：开口法线与离墙距离断言仍适用；其中按单一 `normal.x` 规则推导 Facing 的旧预期，需要在专项验收时按双模式规则更新。
+
+后续验收还需覆盖：模式一两个角度区间及边界、模式二两侧玩家位置、最终偏移后的玩家方位、双模式二门的 Facing 互斥，以及互斥后开口仍与命中法线一致。
+
+本次朝向改动已通过 `Platformer.Runtime` 编译，0 警告、0 错误；尚未运行 PlayMode。
 
 `Assets/Tests/PlayMode/PortalTerrainCarverTests.cs` 中的 `Placement_Restores_Old_Carve_And_Carves_New_Surface` 同时验证：偏移后的门重新定位时，旧门洞恢复、新门洞按最终位置切割。

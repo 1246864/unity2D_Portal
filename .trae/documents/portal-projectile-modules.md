@@ -66,9 +66,9 @@ halfWidth = halfHeight * |aspect|
 1. 通过 `owner.GetGroup(side)` 取已缓存 Group，缺失返回 `false`。
 2. 校验并归一化命中法线，零法线返回 `false`。
 3. 命中 Tilemap 时，从命中格沿法线旋转 90° 的切线方向向两侧逐格扫描，验证表面同法线、同平面、相邻、未被遮挡且具有放门资格；按命中线与格子边界的实际交集计算连续长度，不足 `PortalHeight` 则失败，足够时将门中心 Clamp 到可容纳区间。普通非 Tilemap 碰撞体不做连续表面搜索，只校验自身放门资格。
-4. `normal.x < 0` 时 `Facing = Left`，否则 `Right`；按原始命中法线与 Facing 计算目标旋转，不因自动偏移改变朝向。
-5. 最终位置为“切线修正后的表面点 + 原始法线 × `max(0, placementSurfaceOffset)`”，并保留门原 Z；默认离墙距离为 0.1。子弹终点仍使用原始 `hit.point`，不跟随门偏移。
-6. 依次执行：写 Facing/Transform → `NotifyPortalRelocated` → `SetPortalTerrainState(group, true)` → `PlayOpenAnimation` → `RequestCaptureRefresh`，返回 `true`。
+4. 最终位置为“切线修正后的表面点 + 原始法线 × `max(0, placementSurfaceOffset)`”，并保留门原 Z；默认离墙距离为 0.1。子弹终点仍使用原始 `hit.point`，不跟随门偏移。
+5. 位置偏移全部完成后，按墙面切线角和 `PortalPair.placementModeAngleN`（默认 30°）选择摆放模式：`[N,180-N]`、`[180+N,360-N]` 为模式一，沿用 `normal.x` 选边并保证局部 +Y 朝上；其余为模式二，根据最终门中心与玩家的相对方位让局部 -Y 朝向玩家。若另一扇已激活门也为模式二，则新门与其 Facing 互斥，且互斥优先于玩家方位。另一门通过 `OpeningDirection` 还原墙面角，不直接使用 Transform 的 Z 角。
+6. 根据最终 Facing 与原始命中法线计算目标旋转，始终保证 `OpeningDirection` 朝墙外；随后依次执行写 Facing/Transform → `NotifyPortalRelocated` → `SetPortalTerrainState(group, true)` → `PlayOpenAnimation` → `RequestCaptureRefresh`，返回 `true`。详细公式见 [portal-placement-continuous-surface.md](./portal-placement-continuous-surface.md)。
 
 连续区间的扫描、中断条件、实际长度计算和偏移公式见 [portal-placement-continuous-surface.md](./portal-placement-continuous-surface.md)。传送、门碰撞箱、运动跟踪和地形开洞仍归 PortalPair 原有逻辑，本系统只负责“放门”这一段。
 

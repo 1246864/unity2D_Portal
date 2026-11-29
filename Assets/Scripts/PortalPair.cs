@@ -97,6 +97,10 @@ namespace Platformer
         [Tooltip("放门时，门中心沿命中表面法线向外偏移的距离（世界单位）；0 = 贴合墙面")]
         [Min(0f)] public float placementSurfaceOffset = 0.1f;
 
+        [InspectorName("摆放模式角度阈值 n")]
+        [Tooltip("按墙面切线角划分：n~180-n、180+n~360-n 为模式一，其余地面/天花板角度为模式二")]
+        [Range(0f, 90f)] public float placementModeAngleN = 30f;
+
         [InspectorName("未命中子弹射程")]
         [Tooltip("射线未命中且无法从相机计算可视范围时使用的子弹射程（世界单位）")]
         [Min(0.01f)] public float placementMissDistanceFallback = 50f;
