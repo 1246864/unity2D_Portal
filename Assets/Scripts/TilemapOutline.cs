@@ -17,15 +17,19 @@ namespace Platformer
     [RequireComponent(typeof(Tilemap))]
     public class TilemapOutline : MonoBehaviour
     {
+        [InspectorName("描边颜色")]
         [Tooltip("描边颜色")]
         public Color outlineColor = new Color(0.70f, 0.79f, 0.92f, 1f);
 
+        [InspectorName("描边排序层")]
         [Tooltip("描边层排序层")]
         public string sortingLayerName = "Default";
 
+        [InspectorName("描边排序序号")]
         [Tooltip("描边层排序序号（地形为 0）")]
         public int sortingOrder = 1;
 
+        [InspectorName("描边线宽（像素）")]
         [Tooltip("描边线宽（像素，1 = 单像素）")]
         [Range(1, 4)] public int lineWidth = 1;
 

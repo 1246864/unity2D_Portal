@@ -25,7 +25,7 @@ public class PlayerController2DEditor : Editor
             "方向输入让水平速度接近目标速度的最大变化率（单位/秒²）；乘以剩余空中权限，松键后的速度衰减由物理水平减速度接管。");
         Field("physicsHorizontalDeceleration", "物理状态水平减速度",
             "物理系统在空中及高速落地保留期将 X 速度向 0 衰减的变化率（单位/秒²）；0 表示关闭，不影响 Y、撞墙缓存或离墙恢复。");
-        Field("inputSpeedLimit", "AD 横向增速上限",
+        Field("inputSpeedLimit", "横向输入增速上限",
             "只限制 AD 继续增加 X 速度绝对值；Y 不参与，已有超速不硬截断，仍可减速和反向。也是高速落地与撞墙动量保留的触发阈值。");
 
         Header("空中方向控制权限");

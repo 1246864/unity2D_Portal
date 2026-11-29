@@ -11,8 +11,18 @@ namespace Platformer
     [RequireComponent(typeof(Camera))]
     public class PlayerControlManager : CameraController2D
     {
+        [InspectorName("管理的玩家")]
         [Tooltip("由本组件管理的玩家；留空时从激活相机行为的 Target 解析")]
         public PlayerController2D player;
+
+        [InspectorName("放门请求接收门对")]
+        [Tooltip("接收当前玩家放门请求的 PortalPair；玩家实例必须与 PortalPair.player 一致")]
+        public PortalPair portalPair;
+
+        [Header("传送门枪")]
+        [InspectorName("同色发射冷却（秒）")]
+        [Tooltip("同一种颜色两次发射的最小间隔；A/B 独立计时，0 = 不限制")]
+        [Min(0f)] public float sameColorShotCooldown = 0.5f;
 
         PlayerController2D _player;
         bool _hasInputBaseline;
@@ -28,6 +38,8 @@ namespace Platformer
         readonly bool[] _mouseHeld = new bool[3];
         readonly bool[] _mousePressed = new bool[3];
         readonly bool[] _mouseReleased = new bool[3];
+        float _lastPortalShotTimeA = float.NegativeInfinity;
+        float _lastPortalShotTimeB = float.NegativeInfinity;
 
         public Vector3 MousePosition { get; private set; }
         public Vector2 MouseDelta { get; private set; }
@@ -79,6 +91,8 @@ namespace Platformer
             PlayerController2D target = FindPlayer();
             if (target == null) return;
 
+            DispatchPortalPlacementInput(target);
+
             float horizontal = 0f;
             if (leftHeld) horizontal -= 1f;
             if (rightHeld) horizontal += 1f;
@@ -88,6 +102,37 @@ namespace Platformer
                 horizontal,
                 Input.GetKeyDown(KeyCode.Space),
                 Input.GetKeyUp(KeyCode.Space));
+        }
+
+        void DispatchPortalPlacementInput(PlayerController2D target)
+        {
+            if (portalPair == null || portalPair.player != target.transform) return;
+
+            // Unity 鼠标编号：0 左键、1 右键、2 中键。
+            bool placeA = MouseButtonPressed(0);
+            bool placeB = MouseButtonPressed(1);
+            if (!placeA && !placeB) return;
+
+            Vector2 origin = target.CenterPoint != null
+                ? target.CenterPoint.transform.position
+                : target.transform.position;
+            Vector2 mouseTarget = MouseWorldPosition;
+            if (placeA && TryBeginPortalShot(CaptureGroupSide.A))
+                portalPair.TryPlacePortal(CaptureGroupSide.A, origin, mouseTarget);
+            if (placeB && TryBeginPortalShot(CaptureGroupSide.B))
+                portalPair.TryPlacePortal(CaptureGroupSide.B, origin, mouseTarget);
+        }
+
+        bool TryBeginPortalShot(CaptureGroupSide side)
+        {
+            float lastShotTime = side == CaptureGroupSide.A
+                ? _lastPortalShotTimeA : _lastPortalShotTimeB;
+            float now = Time.time;
+            if (now - lastShotTime < Mathf.Max(0f, sameColorShotCooldown)) return false;
+
+            if (side == CaptureGroupSide.A) _lastPortalShotTimeA = now;
+            else _lastPortalShotTimeB = now;
+            return true;
         }
 
         protected override void OnValidate()

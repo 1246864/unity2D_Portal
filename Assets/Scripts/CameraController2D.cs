@@ -11,13 +11,16 @@ namespace Platformer
     public abstract class CameraController2D : MonoBehaviour
     {
         [Header("相机行为")]
+        [InspectorName("当前相机行为")]
         [Tooltip("当前激活的相机行为；留空时自动使用同对象上的第一个行为。")]
         [SerializeField] CameraBehavior2D activeBehavior;
 
+        [InspectorName("相机跟随玩家传送")]
         [Tooltip("开启时，玩家传送后相机保持与玩家的相对位姿；关闭时跳过相机位姿传送。")]
         public bool followPlayerTeleport = true;
 
         [Header("投影镜像")]
+        [InspectorName("水平镜像画面")]
         [Tooltip("开启时，玩家相机画面左右翻转（绕竖直轴 180°）。")]
         public bool mirrorHorizontally = false;
 

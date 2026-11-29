@@ -31,113 +31,153 @@ namespace Platformer
         #region 可配置参数
 
         [Header("水平移动")]
+        [InspectorName("玩家水平目标速度")]
         [Tooltip("方向输入的横向目标速度（单位/秒），范围 0~任意正值；0 表示输入目标为静止，已有超速不会被硬截断")]
         [Min(0f)] public float moveSpeed = 9f;
+        [InspectorName("玩家水平加速度")]
         [Tooltip("地面或玩家墙面模式按住方向时的横向加速度（单位/秒²），范围 0~任意正值；0 表示方向输入不再加速")]
         [Min(0f)] public float groundAcceleration = 100f;
+        [InspectorName("玩家水平减速度")]
         [Tooltip("地面松开方向时的横向减速度（单位/秒²），范围 0~任意正值；0 表示不主动减速，贴墙松键由物理模块接管")]
         [Min(0f)] public float groundDeceleration = 100f;
+        [InspectorName("空中速度变化率")]
         [Tooltip("空中方向输入调整 X 速度的变化率（单位/秒²），范围 0~任意正值；会乘以剩余空中权限，松键后的速度衰减由物理水平减速度接管")]
         [Min(0f)] public float airAcceleration = 65f;
+        [InspectorName("物理状态水平减速度")]
         [Tooltip("物理动作系统把 X 速度向 0 衰减的变化率（单位/秒²），同时用于空中和高速落地保留期；0 表示关闭，不影响 Y、撞墙缓存或离墙恢复")]
         [Min(0f)] public float physicsHorizontalDeceleration = 12f;
+        [InspectorName("横向输入增速上限")]
         [Tooltip("AD 允许继续增加 |X| 的上限及高速地墙接触阈值（单位/秒），范围 0~任意正值；Y 不参与，已有超速仍可减速和反向")]
         [Min(0f)] public float inputSpeedLimit = 24f;
 
         [Header("空中控制权限")]
+        [InspectorName("完整空中控制时间")]
         [Tooltip("离地后水平方向控制保持完整权限的时间（秒），范围 0~任意正值；0 表示离地后立即进入权限衰减")]
         [Min(0f)] public float airControlFullTime = 0.3f;
+        [InspectorName("跳跃控制归零时间")]
         [Tooltip("跳跃离地后水平控制权限完全归零的时间（秒），范围 0~任意正值；小于完整控制时间时按完整控制时间处理")]
         [Min(0f)] public float jumpAirControlEndTime = 0.8f;
 
         [Header("输入方向")]
+        [InspectorName("反转水平输入")]
         [Tooltip("是否反转 AD/水平输入；开启后按右会向左走，只反转操作输入，不改变墙跳方向锁或接触法线")]
         public bool invertHorizontalInput;
 
         public bool IsHorizontalInputInverted => invertHorizontalInput;
 
         [Header("跳跃")]
+        [InspectorName("满跳高度")]
         [Tooltip("持续按住跳跃的普通满跳高度（世界单位/格），范围 0~任意正值；0 表示没有有效起跳高度")]
         [Min(0f)] public float jumpHeight = 6.2f;
+        [InspectorName("角色显示高度")]
         [Tooltip("Scene 跳跃辅助线使用的角色高度（格），范围 0.01~任意正值；不修改碰撞体，实际接触探测使用身体 Bounds")]
         [Min(0.01f)] public float playerHeight = 1.5f;
+        [InspectorName("离地起跳宽限")]
         [Tooltip("离地后仍可普通起跳的宽限时间（秒），范围 0~任意正值；0 表示关闭土狼时间，不影响墙跳")]
         [Min(0f)] public float coyoteTime = 0.1f;
+        [InspectorName("跳跃预输入时间")]
         [Tooltip("落地或下降贴墙前跳跃预输入的保留时间（秒），范围 0~任意正值；0 表示关闭，上升贴墙按跳不留墙跳缓冲")]
         [Min(0f)] public float jumpBufferTime = 0.12f;
+        [InspectorName("长按维持上升时间")]
         [Tooltip("起跳后按住跳跃可维持推进的时间（秒），范围 0~任意正值；0 表示关闭，跳跃上升期间暂停墙面监测，顶点或传送后恢复")]
         [Min(0f)] public float variableJumpTime = 0.2f;
+        [InspectorName("上升重力倍率")]
         [Tooltip("非维持上升阶段的基础重力倍率，范围 0.1~2；调低会减小起跳初速度，满跳高度仍按配置反算，自由下落不使用此倍率")]
         [Range(0.1f, 2f)] public float riseGravityMultiplier = 0.85f;
+        [InspectorName("跳跃水平助推")]
         [Tooltip("普通跳在当前 X 上代数叠加、墙跳计算固定离墙 X 使用的水平助推（单位/秒），范围 0~任意正值；0 表示不额外助推")]
         [Min(0f)] public float jumpHorizontalBoost = 4f;
+        [InspectorName("上升顶点速度阈值")]
         [Tooltip("进入顶点低重力区的上升 Y 速度阈值（单位/秒），范围 0~任意正值；0 表示关闭顶点阶段，且需按住跳跃才生效")]
         [Min(0f)] public float apexVelocityThreshold = 8.5f;
+        [InspectorName("顶点重力倍率")]
         [Tooltip("上升顶点阶段直接乘在基础重力上的倍率，范围 0.1~1；仅在顶点阈值内且按住跳跃时生效，自由下落始终使用原生重力")]
         [Range(0.1f, 1f)] public float apexGravityMultiplier = 0.5f;
+        [InspectorName("最大坠落速度")]
         [Tooltip("物理动作系统的最大下落速度，同时作为普通玩家墙滑的最终上限（单位/秒），范围 0~任意正值；0 表示可停住下落")]
         [Min(0f)] public float maxFallSpeed = 24f;
 
         [Header("墙面")]
+        [InspectorName("墙面探测距离")]
         [Tooltip("身体向两侧 BoxCast 的额外墙面探测距离（世界单位），范围 0.01~任意正值；只接受足够竖直的真实地形墙")]
         [Min(0.01f)] public float wallCheckDistance = 0.12f;
+        [InspectorName("墙跳满跳高度")]
         [Tooltip("墙跳持续按住时的目标高度（格），范围 0.1~任意正值；通常低于普通满跳，使返回同墙时高度自然下降，不限制墙跳次数")]
         [Min(0.1f)] public float wallJumpHeight = 4.8f;
+        [InspectorName("墙滑初始速度上限")]
         [Tooltip("玩家墙滑初始下落上限及高速撞墙缓存期推墙制动的启动阈值（单位/秒），范围 0~任意正值；不参与动作系统交接判定")]
         [Min(0f)] public float wallSlideStartSpeed = 4f;
+        [InspectorName("贴墙恢复时间")]
         [Tooltip("持续玩家墙滑从初始下落上限恢复到最终上限所需时间（秒），范围 0~任意正值；0 表示立即使用最终上限")]
         [Min(0f)] public float wallSlideTime = 1.2f;
+        [InspectorName("高速推墙制动加速度")]
         [Tooltip("高速撞墙缓存期内，下落且朝墙输入时物理模块施加的向上加速度（单位/秒²），范围 0~任意正值；0 表示关闭制动")]
         [Min(0f)] public float highSpeedWallBrakeAcceleration = 380f;
+        [InspectorName("墙跳方向锁时间")]
         [Tooltip("墙跳后强制保持离墙输入的时间（秒），范围 0~任意正值；0 表示关闭方向锁，不影响后续再次墙跳")]
         [Min(0f)] public float wallJumpForceTime = 0.24f;
 
         [Header("地面检测")]
+        [InspectorName("地面与墙面层")]
         [Tooltip("参与地面和墙面 BoxCast 的地形 LayerMask，可多选；应只配置可站立地形，不要包含传送门层")]
         public LayerMask groundMask = 1 << 6;
+        [InspectorName("排除的传送门层")]
         [Tooltip("从地墙控制接触中排除的传送门 LayerMask，可多选；需覆盖门碰撞层，默认排除 Snapshot 门碰撞盒")]
         public LayerMask portalContactMask = 1 << 8;
+        [InspectorName("地面探测距离")]
         [Tooltip("身体底部向下 BoxCast 的延伸距离（世界单位），范围 0~任意正值；过大可能提前接地，过小可能在斜坡丢失接触")]
         [Min(0f)] public float groundCheckDistance = 0.15f;
 
         [Header("接触纠正")]
+        [InspectorName("最大低台阶高度")]
         [Tooltip("地面水平移动可自动爬升的局部台阶最大高度（世界单位），范围 0~0.2；爬升前检查头顶路径和目标身体空间，0 表示关闭")]
         [Range(0f, 0.2f)] public float maxStepUpHeight = 0.2f;
+        [InspectorName("头顶最大纠偏距离")]
         [Tooltip("上升碰到斜向倒角时允许的最大横向纠正距离（世界单位），范围 0~0.36；逐小步选择最小安全偏移，0 表示关闭")]
         [Range(0f, 0.36f)] public float headCorrectionMaxDistance = 0.24f;
 
         [Header("重生")]
+        [InspectorName("重生高度")]
         [Tooltip("触发重生的世界 Y 阈值，可配置任意正负值；玩家根节点低于此值立即回到出生点")]
         public float fallLimitY = -12f;
 
         [Header("传送门碰撞点")]
+        [InspectorName("中心碰撞点半径")]
         [Tooltip("玩家中心圆形碰撞点的半径（世界单位），范围 0.01~任意正值；用于薄门连续碰撞，也会计入出口安全距离")]
         [Min(0.01f)] public float centerPointRadius = 0.08f;
 
         [Header("显示")]
+        [InspectorName("显示根节点")]
         [Tooltip("承载 SpriteRenderer 和传送门旋转的显示子节点；可留空并由 Awake 自动创建，物理根节点与身体始终不旋转")]
         public Transform visualRoot;
 
         [Header("传送门旋转（玩家管理）")]
+        [InspectorName("基础回正速度")]
         [Tooltip("显示节点回正的基础角速度（度/秒），范围 0.01~任意正值；越大回正越快，出口角度为 0 时无需回正")]
         [Min(0.01f)] public float portalRealignSpeed = 80f;
 
+        [InspectorName("回正插值曲线")]
         [Tooltip("回正插值曲线，横轴与纵轴建议均为 0~1；留空时退化为线性插值，只影响显示角度，不影响物理")]
         public AnimationCurve portalRealignCurve = AnimationCurve.EaseInOut(0f, 0f, 1f, 1f);
 
         [Header("传送门回正动态加速")]
+        [InspectorName("下坠加速阈值")]
         [Tooltip("下坠回正加速达到最大倍率所需的下落速度（单位/秒），范围 0.01~任意正值；只加速显示回正，不改变物理速度")]
         [Min(0.01f)] public float portalRealignFallSpeedForMaxBoost = 12f;
 
+        [InspectorName("最大下坠回正倍率")]
         [Tooltip("达到下坠加速阈值时使用的最大回正速度倍率，范围 1~任意正值；1 表示关闭下坠加速")]
         [Min(1f)] public float portalRealignMaxFallSpeedMultiplier = 3f;
 
+        [InspectorName("触地回正倍率")]
         [Tooltip("玩家触地时至少使用的回正速度倍率，范围 1~任意正值；与当前下坠倍率取较大值")]
         [Min(1f)] public float portalRealignGroundedSpeedMultiplier = 6f;
 
         [Header("高速接触与墙滑淡出")]
+        [InspectorName("高速接触保留时间")]
         [Tooltip("高速落地或撞墙后的动量保留时长（秒），范围 0~任意正值；0 表示不延迟，撞墙缓存会被落地、跳跃或传送提前清除")]
         [Min(0f)] public float highSpeedContactRetentionTime = 0.1f;
+        [InspectorName("墙滑松键淡出时间")]
         [Tooltip("同墙中性松键后墙滑 Y 制动的淡出时长（秒），范围 0~任意正值；0 表示立即恢复原生重力，X 不做额外插值")]
         [Min(0f)] public float wallSlideReleaseFadeTime = 0.3f;
 

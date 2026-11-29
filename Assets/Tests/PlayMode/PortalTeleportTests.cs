@@ -18,7 +18,7 @@ namespace Platformer.Tests
         [UnitySetUp]
         public IEnumerator SetUp()
         {
-            _rig = PortalTestRig.Create();
+            _rig = PortalTestRig.Create(withProjectileVisuals: true);
             yield return null;
             yield return new WaitForFixedUpdate();
         }
@@ -39,6 +39,107 @@ namespace Platformer.Tests
         {
             a = _rig.A;
             b = _rig.B;
+        }
+
+        static BoxCollider2D CreatePlacementSurface(
+            Transform parent, string name, Vector2 position, Vector2 size, float angle = 0f)
+        {
+            GameObject surface = PlayTestFixtures.CreateChild(parent, name);
+            surface.layer = 6;
+            surface.transform.SetPositionAndRotation(
+                position, Quaternion.Euler(0f, 0f, angle));
+            var collider = surface.AddComponent<BoxCollider2D>();
+            collider.size = size;
+            return collider;
+        }
+
+        static PortalProjectile[] GetActiveProjectiles(PortalProjectileSystem system)
+        {
+            return system.GetComponentsInChildren<PortalProjectile>(false);
+        }
+
+        static PortalProjectile GetSingleProjectile(PortalProjectileSystem system)
+        {
+            PortalProjectile[] active = GetActiveProjectiles(system);
+            Assert.AreEqual(1, active.Length, "应只有一个活动子弹。");
+            return active[0];
+        }
+
+        static PortalProjectile FindNewProjectile(
+            PortalProjectileSystem system,
+            params PortalProjectile[] known)
+        {
+            PortalProjectile[] active = GetActiveProjectiles(system);
+            Assert.AreEqual(known.Length + 1, active.Length);
+            foreach (PortalProjectile candidate in active)
+            {
+                if (System.Array.IndexOf(known, candidate) < 0) return candidate;
+            }
+            Assert.Fail("没有找到本次发射创建的子弹。");
+            return null;
+        }
+
+        static void AssertColor(Color actual, Color expected)
+        {
+            Assert.AreEqual(expected.r, actual.r, 0.01f);
+            Assert.AreEqual(expected.g, actual.g, 0.01f);
+            Assert.AreEqual(expected.b, actual.b, 0.01f);
+            Assert.AreEqual(expected.a, actual.a, 0.01f);
+        }
+
+        static void AssertProjectileColor(PortalProjectile projectile, Color expected)
+        {
+            Color trail = Color.Lerp(expected, Color.white, Mathf.Clamp01(projectile.trailColorBrighten));
+            trail.a = expected.a;
+            AssertColor(projectile.trailParticles.main.startColor.color, trail);
+            AssertColor(projectile.residualParticles.main.startColor.color, expected);
+            AssertColor(projectile.impactParticles.main.startColor.color, expected);
+        }
+
+        static IEnumerator WaitForArrival(PortalProjectile projectile, int maxFrames = 240)
+        {
+            for (int frame = 0; frame < maxFrames; frame++)
+            {
+                if (projectile.HasArrived) yield break;
+                yield return null;
+            }
+            Assert.Fail("子弹未在限定帧数内抵达终点。");
+        }
+
+        static IEnumerator WaitForImpact(PortalProjectile projectile, int maxFrames = 120)
+        {
+            for (int frame = 0; frame < maxFrames; frame++)
+            {
+                if (projectile.impactParticles.particleCount > 0) yield break;
+                yield return null;
+            }
+            Assert.Fail("撞墙粒子未在限定帧数内发射。");
+        }
+
+        static IEnumerator WaitForAllProjectilesReleased(
+            PortalProjectileSystem system,
+            int maxFrames = 10000,
+            string stage = "")
+        {
+            for (int frame = 0; frame < maxFrames; frame++)
+            {
+                if (system.ActiveProjectileCount == 0) yield break;
+                yield return null;
+            }
+
+            string details = stage + $" 活动数={system.ActiveProjectileCount}";
+            foreach (PortalProjectile projectile in GetActiveProjectiles(system))
+            {
+                details += $"；arrived={projectile.HasArrived}" +
+                           $"，trailAlive={projectile.trailParticles.IsAlive(true)}" +
+                           $"，residualAlive={projectile.residualParticles.IsAlive(true)}" +
+                           $"，impactAlive={projectile.impactParticles.IsAlive(true)}" +
+                           $"，trailPlaying={projectile.trailParticles.isPlaying}" +
+                           $"，impactPlaying={projectile.impactParticles.isPlaying}" +
+                           $"，trailCount={projectile.trailParticles.particleCount}" +
+                           $"，impactCount={projectile.impactParticles.particleCount}";
+            }
+            Assert.Fail("子弹未在粒子结束后归还对象池。" + details);
         }
 
         static void PrepareTransparencySandbox(PortalPair pair, CaptureDisplayGroup a, CaptureDisplayGroup b)
@@ -66,6 +167,820 @@ namespace Platformer.Tests
             a.transform.rotation = b.transform.rotation = Quaternion.identity;
             a.Facing = PortalFacing.Right;
             b.Facing = PortalFacing.Left;
+        }
+
+        [UnityTest]
+        public IEnumerator Placement_Moves_Only_Target_And_Replays_Open_Animation()
+        {
+            PortalPair pair = _rig.Pair;
+            CaptureDisplayGroup a = _rig.A;
+            CaptureDisplayGroup b = _rig.B;
+            Vector2 origin = _rig.Player.CenterPoint.transform.position;
+            BoxCollider2D wallA = CreatePlacementSurface(
+                _rig.Root.transform, "Placement Wall A",
+                origin + Vector2.right * 5f, new Vector2(1f, 4f));
+            BoxCollider2D wallB = CreatePlacementSurface(
+                _rig.Root.transform, "Placement Wall B",
+                origin + Vector2.left * 5f, new Vector2(1f, 4f));
+            BoxCollider2D wallC = CreatePlacementSurface(
+                _rig.Root.transform, "Placement Wall C",
+                origin + Vector2.up * 5f, new Vector2(4f, 1f));
+            Physics2D.SyncTransforms();
+
+            Vector3 oldBPosition = b.transform.position;
+            Quaternion oldBRotation = b.transform.rotation;
+            int oldACount = a.OpenAnimationCount;
+            int oldBCount = b.OpenAnimationCount;
+
+            Assert.IsTrue(pair.TryPlacePortal(
+                CaptureGroupSide.A, origin, wallA.bounds.center));
+            Vector2 expectedA = (Vector2)wallA.bounds.center + Vector2.left * 0.6f;
+            Assert.AreEqual(expectedA.x, a.transform.position.x, 0.001f);
+            Assert.AreEqual(expectedA.y, a.transform.position.y, 0.001f);
+            Assert.AreEqual(oldACount + 1, a.OpenAnimationCount);
+            Assert.AreEqual(oldBCount, b.OpenAnimationCount);
+            Assert.AreEqual(oldBPosition, b.transform.position);
+            Assert.AreEqual(oldBRotation, b.transform.rotation);
+
+            Vector3 placedAPosition = a.transform.position;
+            int placedACount = a.OpenAnimationCount;
+            Physics2D.SyncTransforms();
+            Assert.IsTrue(pair.TryPlacePortal(
+                CaptureGroupSide.B, origin, wallB.bounds.center));
+            Vector2 expectedB = (Vector2)wallB.bounds.center + Vector2.right * 0.6f;
+            Assert.AreEqual(expectedB.x, b.transform.position.x, 0.001f);
+            Assert.AreEqual(expectedB.y, b.transform.position.y, 0.001f);
+            Assert.AreEqual(oldBCount + 1, b.OpenAnimationCount);
+            Assert.AreEqual(placedAPosition, a.transform.position);
+            Assert.AreEqual(placedACount, a.OpenAnimationCount);
+
+            Vector3 placedBPosition = b.transform.position;
+            a.StopOpenAnimation();
+            Physics2D.SyncTransforms();
+            Assert.IsTrue(pair.TryPlacePortal(
+                CaptureGroupSide.A, origin, wallC.bounds.center));
+            Vector2 expectedC = (Vector2)wallC.bounds.center + Vector2.down * 0.6f;
+            Assert.AreEqual(expectedC.x, a.transform.position.x, 0.001f);
+            Assert.AreEqual(expectedC.y, a.transform.position.y, 0.001f);
+            Assert.AreEqual(placedBPosition, b.transform.position);
+            Assert.AreEqual(placedACount + 1, a.OpenAnimationCount);
+            Assert.AreEqual(oldBCount + 1, b.OpenAnimationCount);
+            Assert.AreEqual(0f, a.maskTop.localPosition.y, 0.0001f);
+            Assert.AreEqual(0f, a.maskBottom.localPosition.y, 0.0001f);
+            yield return null;
+        }
+
+        [UnityTest]
+        public IEnumerator Placement_Uses_Nearest_Terrain_And_Ignores_Trigger_And_Gates()
+        {
+            PortalPair pair = _rig.Pair;
+            CaptureDisplayGroup a = _rig.A;
+            CaptureDisplayGroup b = _rig.B;
+            BoxCollider2D trigger = CreatePlacementSurface(
+                _rig.Root.transform, "Ignored Trigger",
+                new Vector2(-8.5f, 4f), new Vector2(0.2f, 4f));
+            trigger.isTrigger = true;
+            CreatePlacementSurface(
+                _rig.Root.transform, "Near Wall",
+                new Vector2(-6f, 4f), new Vector2(1f, 4f));
+            CreatePlacementSurface(
+                _rig.Root.transform, "Far Wall",
+                new Vector2(-3f, 4f), new Vector2(1f, 4f));
+            BoxCollider2D foreignGate = CreatePlacementSurface(
+                _rig.Root.transform, "Ignored Foreign Gate",
+                new Vector2(-8f, 4f), new Vector2(0.2f, 4f));
+            foreignGate.gameObject.layer = 8;
+            a.transform.position = new Vector3(-8f, 10f, 0f);
+            Physics2D.SyncTransforms();
+
+            Vector2 origin = _rig.Player.CenterPoint.transform.position;
+            Assert.IsTrue(pair.TryPlacePortal(
+                CaptureGroupSide.B, origin, origin + Vector2.right * 0.2f));
+            Assert.AreEqual(-6.6f, b.transform.position.x, 0.001f,
+                "鼠标只决定方向，应选择最近的真实地形，而不是 Trigger、门或远端墙。");
+            Assert.AreEqual(4f, b.transform.position.y, 0.001f);
+            yield return null;
+        }
+
+        [UnityTest]
+        public IEnumerator Placement_Rejects_Opposite_Portal_Without_Changing_Either_Portal()
+        {
+            PortalPair pair = _rig.Pair;
+            PortalProjectileSystem system = _rig.ProjectileSystem;
+            CaptureDisplayGroup a = _rig.A;
+            CaptureDisplayGroup b = _rig.B;
+            Vector2 origin = _rig.Player.CenterPoint.transform.position;
+            BoxCollider2D wallA = CreatePlacementSurface(
+                _rig.Root.transform, "Opposite Wall A",
+                origin + Vector2.right * 5f, new Vector2(1f, 4f));
+            BoxCollider2D wallB = CreatePlacementSurface(
+                _rig.Root.transform, "Opposite Wall B",
+                origin + Vector2.left * 5f, new Vector2(1f, 4f));
+
+            Vector3 positionA = (Vector2)wallA.bounds.center + Vector2.left * 0.6f;
+            positionA.z = a.transform.position.z;
+            Vector3 positionB = (Vector2)wallB.bounds.center + Vector2.right * 0.6f;
+            positionB.z = b.transform.position.z;
+            a.Facing = PortalFacing.Left;
+            b.Facing = PortalFacing.Right;
+            a.transform.SetPositionAndRotation(positionA, Quaternion.Euler(0f, 0f, 180f));
+            b.transform.SetPositionAndRotation(positionB, Quaternion.identity);
+            pair.NotifyPortalStateChanged();
+            yield return null;
+            Physics2D.SyncTransforms();
+
+            RaycastHit2D expectedB = Physics2D.Raycast(
+                origin, Vector2.left, Mathf.Infinity, 1 << 8);
+            pair.oppositeHitFlashDuration = 0.05f;
+            Assert.AreSame(b.GetComponent<BoxCollider2D>(), expectedB.collider);
+            system.ReleaseAllProjectiles();
+            Assert.IsFalse(pair.TryPlacePortal(
+                CaptureGroupSide.A, origin, origin + Vector2.left));
+            PortalProjectile projectileA = GetSingleProjectile(system);
+            Assert.Less(Vector2.Distance(expectedB.point, projectileA.EndPoint), 0.001f);
+            Assert.IsTrue(projectileA.EmitImpactOnArrival);
+            Assert.IsTrue(a.gameObject.activeSelf && b.gameObject.activeSelf);
+            Assert.AreEqual(positionA, a.transform.position);
+            Assert.AreEqual(positionB, b.transform.position);
+            Material materialB = b.output.sharedMaterial;
+            Assert.AreEqual(0, b.OppositeHitFlashCount, "子弹飞行期间不能提前闪光。");
+            Assert.AreEqual(0, a.OppositeHitFlashCount);
+            Assert.AreEqual(0f, materialB.GetFloat("_OppositeFlash"));
+            yield return WaitForArrival(projectileA);
+            yield return WaitForImpact(projectileA);
+            Assert.AreEqual(1, b.OppositeHitFlashCount, "撞墙爆开时必须回调被命中的门。");
+            Assert.AreEqual(0, a.OppositeHitFlashCount, "异色直接命中只能闪烁被击中的门。");
+            Assert.Greater(materialB.GetFloat("_OppositeFlash"), 0f);
+            Assert.Greater(materialB.GetFloat("_OppositeFlashBrightness"), 0f);
+            Assert.AreEqual(pair.oppositeHitStripeScale, materialB.GetFloat("_OppositeStripeScale"));
+            yield return new WaitForSeconds(0.08f);
+            Assert.AreEqual(0f, materialB.GetFloat("_OppositeFlash"), "闪光结束后条纹强度应归零。");
+            Assert.AreEqual(0f, materialB.GetFloat("_OppositeFlashBrightness"));
+
+            RaycastHit2D expectedA = Physics2D.Raycast(
+                origin, Vector2.right, Mathf.Infinity, 1 << 8);
+            Assert.AreSame(a.GetComponent<BoxCollider2D>(), expectedA.collider);
+            system.ReleaseAllProjectiles();
+            Assert.IsFalse(pair.TryPlacePortal(
+                CaptureGroupSide.B, origin, origin + Vector2.right));
+            PortalProjectile projectileB = GetSingleProjectile(system);
+            Assert.Less(Vector2.Distance(expectedA.point, projectileB.EndPoint), 0.001f);
+            Assert.IsTrue(a.gameObject.activeSelf && b.gameObject.activeSelf);
+            Assert.AreEqual(positionA, a.transform.position);
+            Assert.AreEqual(positionB, b.transform.position);
+            Assert.AreEqual(0, a.OppositeHitFlashCount, "第二颗子弹飞行期间同样不能提前闪光。");
+            Assert.AreEqual(1, b.OppositeHitFlashCount);
+            yield return WaitForArrival(projectileB);
+            yield return WaitForImpact(projectileB);
+            Assert.AreEqual(1, a.OppositeHitFlashCount);
+            Assert.AreEqual(1, b.OppositeHitFlashCount);
+            Assert.Greater(a.output.sharedMaterial.GetFloat("_OppositeFlash"), 0f);
+            yield return null;
+        }
+
+        [UnityTest]
+        public IEnumerator Placement_Same_Portal_Recasts_And_Failure_Keeps_It_Closed()
+        {
+            PortalPair pair = _rig.Pair;
+            PortalProjectileSystem system = _rig.ProjectileSystem;
+            CaptureDisplayGroup a = _rig.A;
+            Vector2 origin = _rig.Player.CenterPoint.transform.position;
+            BoxCollider2D wall = CreatePlacementSurface(
+                _rig.Root.transform, "Same Portal Restoration Wall",
+                origin + Vector2.right * 5f, new Vector2(1f, 4f));
+            Vector3 position = (Vector2)wall.bounds.center + Vector2.left * 0.6f;
+            position.z = a.transform.position.z;
+            a.Facing = PortalFacing.Left;
+            a.transform.SetPositionAndRotation(position, Quaternion.Euler(0f, 0f, 180f));
+            pair.NotifyPortalStateChanged();
+            yield return null;
+            Physics2D.SyncTransforms();
+
+            int openCount = a.OpenAnimationCount;
+            RaycastHit2D expectedGate = Physics2D.Raycast(
+                origin, Vector2.right, Mathf.Infinity, 1 << 8);
+            Assert.AreSame(a.GetComponent<BoxCollider2D>(), expectedGate.collider);
+            system.ReleaseAllProjectiles();
+            Assert.IsTrue(pair.TryPlacePortal(
+                CaptureGroupSide.A, origin, wall.bounds.center));
+            Assert.IsTrue(a.gameObject.activeSelf);
+            Assert.AreEqual(openCount + 1, a.OpenAnimationCount);
+            Assert.AreEqual(position.x, a.transform.position.x, 0.001f);
+            PortalProjectile reopened = GetSingleProjectile(system);
+            Assert.Less(Vector2.Distance(expectedGate.point, reopened.EndPoint), 0.001f,
+                "同色重放的子弹仍应停在旧门面，而不是二次射线点。");
+
+            wall.gameObject.AddComponent<DenyPortalPlacementSurface>();
+            yield return null;
+            Physics2D.SyncTransforms();
+            RaycastHit2D deniedGate = Physics2D.Raycast(
+                origin, Vector2.right, Mathf.Infinity, 1 << 8);
+            Assert.AreSame(a.GetComponent<BoxCollider2D>(), deniedGate.collider);
+            system.ReleaseAllProjectiles();
+            Assert.IsFalse(pair.TryPlacePortal(
+                CaptureGroupSide.A, origin, wall.bounds.center));
+            Assert.IsFalse(a.gameObject.activeSelf,
+                "恢复后的表面不可放门时，旧同色门应保持关闭。");
+            PortalProjectile denied = GetSingleProjectile(system);
+            Assert.Less(Vector2.Distance(deniedGate.point, denied.EndPoint), 0.001f);
+            Assert.AreEqual(0, a.OppositeHitFlashCount, "同色命中不能触发异色闪光。");
+            yield return null;
+        }
+
+        [UnityTest]
+        public IEnumerator Placement_Skips_Player_Colliders()
+        {
+            PortalPair pair = _rig.Pair;
+            _rig.Player.gameObject.layer = 6;
+            _rig.Player.CenterPoint.gameObject.layer = 6;
+            CreatePlacementSurface(
+                _rig.Root.transform, "Wall Behind Player",
+                new Vector2(-6f, 4f), new Vector2(1f, 4f));
+            Physics2D.SyncTransforms();
+
+            Vector2 origin = _rig.Player.CenterPoint.transform.position;
+            Assert.IsTrue(pair.TryPlacePortal(
+                CaptureGroupSide.A, origin, origin + Vector2.right));
+            Assert.AreEqual(-6.6f, _rig.A.transform.position.x, 0.001f,
+                "即使玩家碰撞体被加入查询层，也必须跳过自身并命中后面的墙。");
+            yield return null;
+        }
+
+        [UnityTest]
+        public IEnumerator Placement_Rejects_Zero_Direction_Without_Placement_Or_Projectile()
+        {
+            PortalPair pair = _rig.Pair;
+            CaptureDisplayGroup a = _rig.A;
+            CaptureDisplayGroup b = _rig.B;
+            Vector2 origin = _rig.Player.CenterPoint.transform.position;
+            Vector3 oldAPosition = a.transform.position;
+            Vector3 oldBPosition = b.transform.position;
+            Quaternion oldARotation = a.transform.rotation;
+            Quaternion oldBRotation = b.transform.rotation;
+            int oldACount = a.OpenAnimationCount;
+            int oldBCount = b.OpenAnimationCount;
+
+            Assert.IsFalse(pair.TryPlacePortal(CaptureGroupSide.A, origin, origin));
+            Assert.AreEqual(oldAPosition, a.transform.position);
+            Assert.AreEqual(oldBPosition, b.transform.position);
+            Assert.AreEqual(oldARotation, a.transform.rotation);
+            Assert.AreEqual(oldBRotation, b.transform.rotation);
+            Assert.AreEqual(oldACount, a.OpenAnimationCount);
+            Assert.AreEqual(oldBCount, b.OpenAnimationCount);
+            Assert.AreEqual(0, _rig.ProjectileSystem.ActiveProjectileCount);
+            yield return null;
+        }
+
+        [UnityTest]
+        public IEnumerator Placement_Aligns_Opening_With_Wall_Ground_Ceiling_And_Slope()
+        {
+            PortalPair pair = _rig.Pair;
+            CaptureDisplayGroup a = _rig.A;
+            pair.placementSurfaceOffset = 0.25f;
+            CreatePlacementSurface(
+                _rig.Root.transform, "Right Wall",
+                new Vector2(-5f, 4f), new Vector2(1f, 4f));
+            CreatePlacementSurface(
+                _rig.Root.transform, "Ground",
+                new Vector2(-10f, 0f), new Vector2(4f, 1f));
+            CreatePlacementSurface(
+                _rig.Root.transform, "Ceiling",
+                new Vector2(-10f, 8f), new Vector2(4f, 1f));
+            CreatePlacementSurface(
+                _rig.Root.transform, "Rotated Slope",
+                new Vector2(-15f, 4f), new Vector2(2f, 2f), 30f);
+            a.transform.position = new Vector3(a.transform.position.x, a.transform.position.y, 1.5f);
+            Physics2D.SyncTransforms();
+
+            Vector2 origin = _rig.Player.CenterPoint.transform.position;
+            Vector2[] directions = { Vector2.right, Vector2.down, Vector2.up, Vector2.left };
+            foreach (Vector2 direction in directions)
+            {
+                RaycastHit2D expected = Physics2D.Raycast(
+                    origin, direction, Mathf.Infinity, 1 << 6);
+                Assert.IsNotNull(expected.collider, "测试表面未按预期进入射线。");
+
+                Assert.IsTrue(pair.TryPlacePortal(
+                    CaptureGroupSide.A, origin, origin + direction * 0.2f));
+                Vector2 normal = expected.normal.normalized;
+                PortalFacing expectedFacing = normal.x < 0f
+                    ? PortalFacing.Left : PortalFacing.Right;
+                float normalAngle = Mathf.Atan2(normal.y, normal.x) * Mathf.Rad2Deg;
+                float expectedAngle = expectedFacing == PortalFacing.Left
+                    ? normalAngle - 180f : normalAngle;
+
+                Vector2 expectedPosition = expected.point + normal * pair.placementSurfaceOffset;
+                Assert.AreEqual(expectedPosition.x, a.transform.position.x, 0.001f);
+                Assert.AreEqual(expectedPosition.y, a.transform.position.y, 0.001f);
+                Assert.AreEqual(1.5f, a.transform.position.z, 0.001f);
+                Assert.AreEqual(expectedFacing, a.Facing);
+                Assert.AreEqual(0f, Mathf.DeltaAngle(
+                    expectedAngle, a.transform.eulerAngles.z), 0.01f);
+                Assert.AreEqual(1f, Vector2.Dot(a.OpeningDirection, normal), 0.001f);
+                Assert.AreEqual(-1f, Vector2.Dot(a.BackDirection, normal), 0.001f);
+            }
+            yield return null;
+        }
+
+        [UnityTest]
+        public IEnumerator Placement_Hit_Starts_Placement_And_Concurrent_Colored_Projectiles()
+        {
+            PortalPair pair = _rig.Pair;
+            PortalProjectileSystem system = _rig.ProjectileSystem;
+            system.projectileSpeed = 2f;
+            Vector2 origin = _rig.Player.CenterPoint.transform.position;
+            BoxCollider2D wallA = CreatePlacementSurface(
+                _rig.Root.transform, "Projectile Target Wall A",
+                origin + Vector2.right * 5f, new Vector2(1f, 4f));
+            BoxCollider2D wallC = CreatePlacementSurface(
+                _rig.Root.transform, "Projectile Target Wall C",
+                origin + Vector2.up * 5f, new Vector2(4f, 1f));
+            BoxCollider2D wallB = CreatePlacementSurface(
+                _rig.Root.transform, "Projectile Target Wall B",
+                origin + Vector2.left * 5f, new Vector2(1f, 4f));
+            Physics2D.SyncTransforms();
+
+            Color blue = new Color(0.35f, 0.65f, 1f, 1f);
+            Color red = new Color(1f, 0.35f, 0.35f, 1f);
+
+            Assert.IsTrue(pair.TryPlacePortal(
+                CaptureGroupSide.A, origin, wallA.bounds.center));
+            Vector2 expectedA = (Vector2)wallA.bounds.center + Vector2.left * 0.6f;
+            Assert.AreEqual(expectedA.x, _rig.A.transform.position.x, 0.001f,
+                "放门必须在调用当帧完成，不能等待子弹。 ");
+            PortalProjectile projectileA1 = GetSingleProjectile(system);
+            Assert.IsTrue(projectileA1.IsFlying);
+            Assert.AreEqual(origin, projectileA1.StartPoint);
+            Vector2 hitA = (Vector2)wallA.bounds.center + Vector2.left * 0.5f;
+            Assert.Less(Vector2.Distance(hitA, projectileA1.EndPoint), 0.001f);
+            Assert.IsTrue(projectileA1.EmitImpactOnArrival);
+            AssertProjectileColor(projectileA1, blue);
+
+            Physics2D.SyncTransforms();
+            Assert.IsTrue(pair.TryPlacePortal(
+                CaptureGroupSide.A, origin, wallC.bounds.center));
+            PortalProjectile projectileA2 = FindNewProjectile(system, projectileA1);
+            Assert.AreNotSame(projectileA1, projectileA2, "同侧连射必须同时使用不同实例。");
+            Vector2 hitC = (Vector2)wallC.bounds.center + Vector2.down * 0.5f;
+            Assert.Less(Vector2.Distance(hitC, projectileA2.EndPoint), 0.001f);
+            AssertProjectileColor(projectileA2, blue);
+
+            Physics2D.SyncTransforms();
+            Assert.IsTrue(pair.TryPlacePortal(
+                CaptureGroupSide.B, origin, wallB.bounds.center));
+            PortalProjectile projectileB = FindNewProjectile(system, projectileA1, projectileA2);
+            Vector2 expectedB = (Vector2)wallB.bounds.center + Vector2.right * 0.6f;
+            Assert.AreEqual(expectedB.x, _rig.B.transform.position.x, 0.001f);
+            Vector2 hitB = (Vector2)wallB.bounds.center + Vector2.right * 0.5f;
+            Assert.Less(Vector2.Distance(hitB, projectileB.EndPoint), 0.001f);
+            AssertProjectileColor(projectileB, red);
+            Assert.AreEqual(3, system.ActiveProjectileCount);
+            yield return null;
+        }
+
+        [UnityTest]
+        public IEnumerator Placement_Failure_Does_Not_Block_Projectile_Or_Impact()
+        {
+            PortalPair pair = _rig.Pair;
+            PortalProjectileSystem system = _rig.ProjectileSystem;
+            system.projectileSpeed = 2000f;
+            CreatePlacementSurface(
+                _rig.Root.transform, "Failed Placement Wall",
+                new Vector2(-5f, 4f), new Vector2(1f, 4f));
+            Physics2D.SyncTransforms();
+            Vector2 origin = _rig.Player.CenterPoint.transform.position;
+
+            Object.Destroy(_rig.A.gameObject);
+            yield return null;
+
+            Assert.IsFalse(pair.TryPlacePortal(
+                CaptureGroupSide.A, origin, origin + Vector2.right * 0.2f));
+            PortalProjectile projectile = GetSingleProjectile(system);
+            Assert.Less(Vector2.Distance(new Vector2(-5.5f, 4f), projectile.EndPoint), 0.001f);
+            Assert.IsTrue(projectile.EmitImpactOnArrival);
+
+            yield return WaitForArrival(projectile);
+            yield return WaitForImpact(projectile);
+            Assert.Greater(projectile.impactParticles.particleCount, 0,
+                "放门失败不能撤销有效命中对应的撞墙粒子。 ");
+        }
+
+        [UnityTest]
+        public IEnumerator Placement_Tile_Permission_Controls_Placement_And_Preserves_Failure_Workflow()
+        {
+            _rig.Destroy();
+            _rig = PortalTestRig.Create(withTerrain: true, withProjectileVisuals: true);
+            yield return null;
+            yield return new WaitForFixedUpdate();
+
+            var forbiddenTile = _rig.Terrain.CreateSolidTile(false);
+            _rig.Terrain.FillSolidRect(forbiddenTile, -6, -6, 2, 5);
+            _rig.Terrain.TilemapCollider.ProcessTilemapChanges();
+            _rig.Terrain.Composite.GenerateGeometry();
+            Physics2D.SyncTransforms();
+
+            Vector2 origin = _rig.Player.CenterPoint.transform.position;
+            Vector3 oldPosition = _rig.A.transform.position;
+            Quaternion oldRotation = _rig.A.transform.rotation;
+            PortalFacing oldFacing = _rig.A.Facing;
+            int oldOpenCount = _rig.A.OpenAnimationCount;
+
+            Assert.IsFalse(_rig.Pair.TryPlacePortal(
+                CaptureGroupSide.A, origin, origin + Vector2.right));
+            Assert.AreEqual(oldPosition, _rig.A.transform.position);
+            Assert.AreEqual(oldRotation, _rig.A.transform.rotation);
+            Assert.AreEqual(oldFacing, _rig.A.Facing);
+            Assert.AreEqual(oldOpenCount, _rig.A.OpenAnimationCount);
+
+            PortalProjectile projectile = GetSingleProjectile(_rig.ProjectileSystem);
+            Assert.Less(Vector2.Distance(new Vector2(-6f, 4f), projectile.EndPoint), 0.001f);
+            Assert.IsTrue(projectile.EmitImpactOnArrival,
+                "不可放置只拦截开门，不应撤销有效地形命中的撞墙表现。");
+
+            var allowedTile = _rig.Terrain.CreateSolidTile(true);
+            _rig.Terrain.FillSolidRect(allowedTile, -6, -6, 2, 5);
+            _rig.Terrain.TilemapCollider.ProcessTilemapChanges();
+            _rig.Terrain.Composite.GenerateGeometry();
+            Physics2D.SyncTransforms();
+
+            Assert.IsTrue(_rig.Pair.TryPlacePortal(
+                CaptureGroupSide.B, origin, origin + Vector2.right));
+            Assert.AreEqual(-6.1f, _rig.B.transform.position.x, 0.001f);
+            Assert.AreEqual(4f, _rig.B.transform.position.y, 0.001f);
+            yield return null;
+        }
+
+        [UnityTest]
+        public IEnumerator Placement_Tile_Wall_Requires_Full_Height_And_Offsets_From_Corner()
+        {
+            _rig.Destroy();
+            _rig = PortalTestRig.Create(withTerrain: true, withProjectileVisuals: true);
+            yield return null;
+            yield return new WaitForFixedUpdate();
+
+            PortalPair pair = _rig.Pair;
+            pair.maskTopOffset = 2f;
+            pair.maskBottomOffset = -2f;
+            var allowedTile = _rig.Terrain.CreateSolidTile(true);
+            _rig.Terrain.FillSolidRect(allowedTile, -6, -6, 4, 6);
+            _rig.Terrain.TilemapCollider.ProcessTilemapChanges();
+            _rig.Terrain.Composite.GenerateGeometry();
+            Physics2D.SyncTransforms();
+
+            Vector2 origin = _rig.Player.CenterPoint.transform.position;
+            Vector3 oldPosition = _rig.A.transform.position;
+            Assert.IsFalse(pair.TryPlacePortal(
+                CaptureGroupSide.A, origin, origin + Vector2.right));
+            Assert.AreEqual(oldPosition, _rig.A.transform.position,
+                "连续墙面只有 3 格、门高为 4 时必须放置失败。");
+            Assert.IsTrue(_rig.A.gameObject.activeSelf,
+                "短白砖长度不足且延申未碰到同色门时，旧门不能关闭。");
+            PortalProjectile shortWallProjectile = GetSingleProjectile(_rig.ProjectileSystem);
+            Assert.Less(Vector2.Distance(
+                new Vector2(-6f, 4f), shortWallProjectile.EndPoint), 0.001f);
+
+            _rig.Terrain.FillSolidRect(allowedTile, -6, -6, 7, 7);
+            _rig.Terrain.TilemapCollider.ProcessTilemapChanges();
+            _rig.Terrain.Composite.GenerateGeometry();
+            Physics2D.SyncTransforms();
+
+            Assert.IsTrue(pair.TryPlacePortal(
+                CaptureGroupSide.B, origin, origin + Vector2.right));
+            Assert.AreEqual(-6.1f, _rig.B.transform.position.x, 0.001f);
+            Assert.AreEqual(6f, _rig.B.transform.position.y, 0.001f,
+                "命中 4 格墙的底角时，门应向上偏移到完整墙面内。");
+            PortalProjectile cornerProjectile = FindNewProjectile(
+                _rig.ProjectileSystem, shortWallProjectile);
+            Assert.Less(Vector2.Distance(
+                new Vector2(-6f, 4f), cornerProjectile.EndPoint), 0.001f,
+                "自动偏移只改变门的位置，不改变子弹实际命中点。");
+            yield return null;
+        }
+
+        [UnityTest]
+        public IEnumerator Placement_Short_Tile_Scan_Closes_When_Extension_Hits_Same_Portal()
+        {
+            _rig.Destroy();
+            _rig = PortalTestRig.Create(withTerrain: true, withProjectileVisuals: true);
+            yield return null;
+            yield return new WaitForFixedUpdate();
+
+            PortalPair pair = _rig.Pair;
+            pair.maskTopOffset = 2f;
+            pair.maskBottomOffset = -2f;
+            var allowedTile = _rig.Terrain.CreateSolidTile(true);
+            _rig.Terrain.FillSolidRect(allowedTile, -6, -6, 4, 6);
+            CaptureDisplayGroup a = _rig.A;
+            a.Facing = PortalFacing.Left;
+            a.transform.SetPositionAndRotation(
+                new Vector3(-6.1f, 7f, a.transform.position.z), Quaternion.identity);
+            pair.NotifyPortalStateChanged();
+            _rig.Terrain.TilemapCollider.ProcessTilemapChanges();
+            _rig.Terrain.Composite.GenerateGeometry();
+            Physics2D.SyncTransforms();
+            yield return null;
+            yield return new WaitForFixedUpdate();
+            Physics2D.SyncTransforms();
+
+            Vector2 origin = _rig.Player.CenterPoint.transform.position;
+            _rig.ProjectileSystem.ReleaseAllProjectiles();
+            Assert.IsFalse(pair.TryPlacePortal(
+                CaptureGroupSide.A, origin, origin + Vector2.right));
+            Assert.IsFalse(a.gameObject.activeSelf,
+                "延申碰到同色门时必须先关闭并还原，即使当前墙面仍不足门高。");
+            PortalProjectile projectile = GetSingleProjectile(_rig.ProjectileSystem);
+            Assert.Less(Vector2.Distance(
+                new Vector2(-6f, 4f), projectile.EndPoint), 0.001f,
+                "初始命中的是短墙底格，子弹终点不应移到上方同色门。");
+            yield return null;
+        }
+
+        [UnityTest]
+        public IEnumerator Placement_Tile_Slope_Scans_Tangent_And_Offsets_On_Same_Normal()
+        {
+            _rig.Destroy();
+            _rig = PortalTestRig.Create(withTerrain: true);
+            yield return null;
+            yield return new WaitForFixedUpdate();
+
+            PortalPair pair = _rig.Pair;
+            pair.maskTopOffset = 2f;
+            pair.maskBottomOffset = -2f;
+            var slopeTile = _rig.Terrain.CreateSolidTile(true);
+            slopeTile.sprite.OverridePhysicsShape(new[]
+            {
+                new[]
+                {
+                    new Vector2(32f, 0f), new Vector2(32f, 32f), new Vector2(0f, 32f)
+                }
+            });
+            _rig.Terrain.Tilemap.SetTile(new Vector3Int(0, 0, 0), slopeTile);
+            _rig.Terrain.TilemapCollider.ProcessTilemapChanges();
+            _rig.Terrain.Composite.GenerateGeometry();
+            Physics2D.SyncTransforms();
+
+            Vector2 origin = new Vector2(-2f, -2f);
+            Vector2 hitPoint = new Vector2(0.9f, 0.1f);
+            Vector3 oldPosition = _rig.A.transform.position;
+            Assert.IsFalse(pair.TryPlacePortal(CaptureGroupSide.A, origin, hitPoint),
+                "单格斜边短于门高时，不能因为格子存在就放置成功。");
+            Assert.AreEqual(oldPosition, _rig.A.transform.position);
+
+            for (int i = 1; i < 4; i++)
+                _rig.Terrain.Tilemap.SetTile(new Vector3Int(-i, i, 0), slopeTile);
+            _rig.Terrain.TilemapCollider.ProcessTilemapChanges();
+            _rig.Terrain.Composite.GenerateGeometry();
+            Physics2D.SyncTransforms();
+            Assert.IsTrue(pair.TryPlacePortal(CaptureGroupSide.B, origin, hitPoint));
+
+            Vector2 normal = new Vector2(-1f, -1f).normalized;
+            Vector2 tangent = new Vector2(-normal.y, normal.x);
+            Vector2 segmentEnd = new Vector2(1f, 0f);
+            Vector2 expectedSurface = segmentEnd - tangent * (pair.PortalHeight * 0.5f);
+            Vector2 expectedPosition = expectedSurface + normal * pair.placementSurfaceOffset;
+            Assert.AreEqual(expectedPosition.x, _rig.B.transform.position.x, 0.001f,
+                "门中心应沿命中斜面的切线方向向连续边内部偏移。");
+            Assert.AreEqual(expectedPosition.y, _rig.B.transform.position.y, 0.001f);
+            Assert.AreEqual(1f, Vector2.Dot(_rig.B.OpeningDirection, normal), 0.001f,
+                "斜面放置必须保留实际命中面的法线，不能吸附到竖墙。");
+            yield return null;
+        }
+
+        [UnityTest]
+        public IEnumerator Disabled_Projectile_System_Does_Not_Block_Placement()
+        {
+            PortalPair pair = _rig.Pair;
+            PortalProjectileSystem system = _rig.ProjectileSystem;
+            system.enabled = false;
+            CreatePlacementSurface(
+                _rig.Root.transform, "Placement Without Visuals Wall",
+                new Vector2(-5f, 4f), new Vector2(1f, 4f));
+            Physics2D.SyncTransforms();
+            Vector2 origin = _rig.Player.CenterPoint.transform.position;
+
+            Assert.IsTrue(pair.TryPlacePortal(
+                CaptureGroupSide.A, origin, origin + Vector2.right * 0.2f));
+            Assert.AreEqual(-5.6f, _rig.A.transform.position.x, 0.001f);
+            Assert.AreEqual(0, system.ActiveProjectileCount);
+            yield return null;
+        }
+
+        [UnityTest]
+        public IEnumerator Placement_Ray_Is_Not_Limited_By_Miss_Visual_Distance()
+        {
+            PortalPair pair = _rig.Pair;
+            PortalProjectileSystem system = _rig.ProjectileSystem;
+            system.projectileSpeed = 2f;
+            _rig.MainCamera.orthographicSize = 0.05f;
+            _rig.MainCamera.aspect = 1f;
+            CreatePlacementSurface(
+                _rig.Root.transform, "Far Placement Wall",
+                new Vector2(20f, 4f), new Vector2(1f, 4f));
+            Physics2D.SyncTransforms();
+            Vector2 origin = _rig.Player.CenterPoint.transform.position;
+
+            Assert.IsTrue(pair.TryPlacePortal(
+                CaptureGroupSide.A, origin, origin + Vector2.right * 0.2f));
+            Assert.AreEqual(19.4f, _rig.A.transform.position.x, 0.001f);
+            PortalProjectile projectile = GetSingleProjectile(system);
+            Assert.Less(Vector2.Distance(new Vector2(19.5f, 4f), projectile.EndPoint), 0.001f);
+            float missDistance = 4f * Mathf.Sqrt(2f) * 0.05f;
+            Assert.Greater(Vector2.Distance(origin, projectile.EndPoint), missDistance);
+            yield return null;
+        }
+
+        [UnityTest]
+        public IEnumerator Placement_Miss_Launches_Two_Screen_Diagonals_Without_Impact()
+        {
+            PortalPair pair = _rig.Pair;
+            PortalProjectileSystem system = _rig.ProjectileSystem;
+            system.projectileSpeed = 5000f;
+            _rig.MainCamera.orthographicSize = 3f;
+            _rig.MainCamera.aspect = 1.5f;
+            Vector2 origin = _rig.Player.CenterPoint.transform.position;
+            Vector3 oldAPosition = _rig.A.transform.position;
+            Vector3 oldBPosition = _rig.B.transform.position;
+            int oldACount = _rig.A.OpenAnimationCount;
+            int oldBCount = _rig.B.OpenAnimationCount;
+
+            Assert.IsFalse(pair.TryPlacePortal(
+                CaptureGroupSide.B, origin, origin + Vector2.up * 0.2f));
+            PortalProjectile projectile = GetSingleProjectile(system);
+            float expectedDistance = 4f * Mathf.Sqrt(3f * 3f + 4.5f * 4.5f);
+            Vector2 expectedEnd = origin + Vector2.up * expectedDistance;
+            Assert.AreEqual(expectedEnd.x, projectile.EndPoint.x, 0.001f);
+            Assert.AreEqual(expectedEnd.y, projectile.EndPoint.y, 0.001f);
+            Assert.IsFalse(projectile.EmitImpactOnArrival);
+            Assert.AreEqual(oldAPosition, _rig.A.transform.position);
+            Assert.AreEqual(oldBPosition, _rig.B.transform.position);
+            Assert.AreEqual(oldACount, _rig.A.OpenAnimationCount);
+            Assert.AreEqual(oldBCount, _rig.B.OpenAnimationCount);
+
+            yield return WaitForArrival(projectile);
+            Assert.AreEqual(0, projectile.impactParticles.particleCount);
+            Assert.IsFalse(projectile.impactParticles.isPlaying,
+                "miss 只保留沿途轨迹，不能播放撞墙粒子。 ");
+            yield return WaitForAllProjectilesReleased(system);
+        }
+
+        [UnityTest]
+        public IEnumerator Projectile_Pool_Reuses_Instance_Across_Colors_Hit_And_Miss()
+        {
+            PortalProjectileSystem system = _rig.ProjectileSystem;
+            system.projectileSpeed = 2000f;
+            Vector2 origin = new Vector2(40f, 40f);
+            Vector2 endPoint = origin + Vector2.right * 0.2f;
+            Color blue = new Color(0.35f, 0.65f, 1f, 1f);
+            Color red = new Color(1f, 0.35f, 0.35f, 1f);
+            Assert.AreEqual(2, system.IdleProjectileCount, "夹具应预热两个实例。");
+
+            system.Launch(CaptureGroupSide.A, origin, endPoint, true);
+            PortalProjectile projectile = GetSingleProjectile(system);
+            Assert.AreEqual(1, system.IdleProjectileCount);
+            AssertProjectileColor(projectile, blue);
+            yield return WaitForAllProjectilesReleased(system, stage: "首次 hit");
+            Assert.AreEqual(2, system.IdleProjectileCount);
+            Assert.IsFalse(projectile.gameObject.activeSelf);
+
+            system.Launch(CaptureGroupSide.B, origin, endPoint, false);
+            Assert.AreSame(projectile, GetSingleProjectile(system), "最近归还的实例应被复用。");
+            Assert.IsFalse(projectile.EmitImpactOnArrival);
+            AssertProjectileColor(projectile, red);
+            Assert.AreEqual(0, projectile.trailParticles.particleCount);
+            Assert.AreEqual(0, projectile.residualParticles.particleCount);
+            Assert.AreEqual(0, projectile.impactParticles.particleCount);
+            yield return WaitForAllProjectilesReleased(system, stage: "跨色 miss");
+
+            system.Launch(CaptureGroupSide.A, origin, endPoint, true);
+            Assert.AreSame(projectile, GetSingleProjectile(system));
+            Assert.IsTrue(projectile.EmitImpactOnArrival);
+            AssertProjectileColor(projectile, blue);
+            Assert.AreEqual(0, projectile.trailParticles.particleCount);
+            Assert.AreEqual(0, projectile.residualParticles.particleCount);
+            Assert.AreEqual(0, projectile.impactParticles.particleCount);
+            yield return WaitForArrival(projectile);
+            yield return WaitForImpact(projectile);
+            yield return WaitForAllProjectilesReleased(system, stage: "复用后 hit");
+        }
+
+        [UnityTest]
+        public IEnumerator Projectile_Moves_Toward_Target_With_World_Trail_And_Gravity_Impact()
+        {
+            PortalProjectileSystem system = _rig.ProjectileSystem;
+            system.projectileSpeed = 1f;
+            Vector2 origin = new Vector2(40f, 40f);
+            system.Launch(CaptureGroupSide.A, origin, origin + Vector2.right * 100f, true);
+            PortalProjectile projectile = GetSingleProjectile(system);
+
+            var trailMain = projectile.trailParticles.main;
+            var trailEmission = projectile.trailParticles.emission;
+            var residualMain = projectile.residualParticles.main;
+            var residualEmission = projectile.residualParticles.emission;
+            var impactMain = projectile.impactParticles.main;
+            var impactEmission = projectile.impactParticles.emission;
+            Assert.AreEqual(ParticleSystemSimulationSpace.World, trailMain.simulationSpace);
+            Assert.AreEqual(0f, trailMain.gravityModifier.constant);
+            Assert.Greater(trailMain.startSpeed.constant, 0f);
+            Assert.AreEqual(0f, trailEmission.rateOverTime.constant);
+            Assert.GreaterOrEqual(trailEmission.rateOverDistance.constant, 100f);
+            Assert.IsFalse(trailEmission.enabled,
+                "短粒子在飞满起始发射距离前必须保持关闭。");
+            Assert.AreEqual(ParticleSystemShapeType.Cone, projectile.trailParticles.shape.shapeType);
+            Assert.LessOrEqual(trailMain.startLifetime.constant, 0.2f);
+            Assert.Greater(projectile.trailConeAngle, 0f);
+            Assert.Less(projectile.trailConeAngle, 90f);
+            Assert.AreEqual(ParticleSystemSimulationSpace.World, residualMain.simulationSpace);
+            Assert.AreEqual(ParticleSystemCurveMode.TwoConstants, residualMain.gravityModifier.mode);
+            Assert.Greater(residualMain.gravityModifier.constantMin, 0f);
+            Assert.Greater(residualMain.gravityModifier.constantMax,
+                residualMain.gravityModifier.constantMin);
+            Assert.Less(residualMain.gravityModifier.constantMax, 0.1f);
+            Assert.Greater(residualMain.startSpeed.constant, 0f);
+            Assert.Greater(residualMain.startSize.constant, trailMain.startSize.constant);
+            Assert.Greater(residualMain.startLifetime.constant, trailMain.startLifetime.constant);
+            Assert.GreaterOrEqual(residualEmission.rateOverDistance.constant, 3f);
+            Assert.AreEqual(ParticleSystemSimulationSpace.World, impactMain.simulationSpace);
+            Assert.Greater(impactMain.gravityModifier.constant, 0f);
+            Assert.Greater(impactMain.startSpeed.constant, 0f);
+            Assert.Greater(impactMain.startSize.constant, trailMain.startSize.constant);
+            Assert.AreEqual(1, impactEmission.burstCount);
+            Assert.Greater(impactEmission.GetBurst(0).count.constant, 0f);
+            Assert.IsNull(projectile.GetComponent<SpriteRenderer>());
+            Assert.IsNull(projectile.GetComponent<Rigidbody2D>());
+            Assert.IsNull(projectile.GetComponent<Collider2D>());
+
+            yield return null;
+            Assert.Greater(projectile.transform.position.x, origin.x);
+            Assert.Less(projectile.transform.position.x, origin.x + 100f,
+                "子弹必须逐帧移动且不能越过预计算终点。 ");
+            Assert.IsTrue(projectile.IsFlying);
+            projectile.trailStartDistance = 0.01f;
+            for (int frame = 0;
+                 frame < 30 && !projectile.trailParticles.emission.enabled;
+                 frame++)
+                yield return null;
+            Assert.IsTrue(projectile.trailParticles.emission.enabled,
+                "飞满起始发射距离后必须打开短粒子发射。 ");
+            system.ReleaseAllProjectiles();
+        }
+
+        [UnityTest]
+        public IEnumerator Disabling_Pair_Cleans_Flying_And_Arrived_Projectiles()
+        {
+            PortalProjectileSystem system = _rig.ProjectileSystem;
+            Vector2 origin = new Vector2(40f, 40f);
+            system.projectileSpeed = 1f;
+            system.Launch(CaptureGroupSide.A, origin, origin + Vector2.right * 100f, false);
+            PortalProjectile flying = GetSingleProjectile(system);
+            system.projectileSpeed = 2000f;
+            system.Launch(CaptureGroupSide.B, origin, origin + Vector2.right * 0.2f, true);
+            PortalProjectile arrived = FindNewProjectile(system, flying);
+
+            yield return WaitForArrival(arrived);
+            yield return WaitForImpact(arrived);
+            Assert.IsTrue(flying.IsFlying);
+            _rig.Pair.enabled = false;
+
+            Assert.AreEqual(0, system.ActiveProjectileCount);
+            Assert.IsFalse(flying.gameObject.activeSelf);
+            Assert.IsFalse(arrived.gameObject.activeSelf);
+            Assert.AreEqual(0, flying.trailParticles.particleCount);
+            Assert.AreEqual(0, arrived.impactParticles.particleCount);
+            Assert.AreEqual(0, flying.residualParticles.particleCount);
+
+            _rig.Pair.enabled = true;
+            Assert.AreEqual(0, system.ActiveProjectileCount);
+            Assert.IsFalse(flying.gameObject.activeSelf);
+            Assert.IsFalse(arrived.gameObject.activeSelf);
+        }
+
+        [UnityTest]
+        public IEnumerator Placed_Portal_Does_Not_Create_Old_To_New_Swept_Corridor()
+        {
+            PortalPair pair = _rig.Pair;
+            CaptureDisplayGroup a = _rig.A;
+            CaptureDisplayGroup b = _rig.B;
+            PlayerController2D controller = _rig.Player;
+            PrepareTransparencySandbox(pair, a, b);
+
+            a.transform.SetPositionAndRotation(new Vector3(-1f, 0f, 0f), Quaternion.identity);
+            b.transform.position = new Vector3(6f, 0f, 0f);
+            controller.Teleport(Vector2.zero);
+            yield return new WaitForFixedUpdate();
+            yield return new WaitForFixedUpdate();
+            yield return new WaitForFixedUpdate();
+
+            CreatePlacementSurface(
+                _rig.Root.transform, "Relocation Target",
+                new Vector2(1.1f, 0f), new Vector2(0.2f, 4f));
+            Physics2D.SyncTransforms();
+            Assert.IsTrue(pair.TryPlacePortal(CaptureGroupSide.A, Vector2.zero, Vector2.right * 0.2f));
+            Assert.AreEqual(0.9f, a.transform.position.x, 0.001f);
+
+            yield return new WaitForFixedUpdate();
+            Assert.Less(Vector2.Distance(controller.transform.position, Vector2.zero), 0.05f,
+                "放门属于显式瞬移，不能把旧、新位置之间扫成传送通道。");
+            Assert.Greater(Vector2.Distance(controller.transform.position, b.transform.position), 5f);
         }
 
         [UnityTest]
@@ -1147,6 +2062,11 @@ namespace Platformer.Tests
             yield return null;
             yield return null;
             Assert.IsTrue(a.output.enabled, "玩家回到门正面时应该恢复显示。");
+        }
+
+        sealed class DenyPortalPlacementSurface : MonoBehaviour, IPortalPlacementSurface
+        {
+            public bool CanPlacePortal(CaptureGroupSide side) => false;
         }
     }
 }

@@ -19,30 +19,44 @@ namespace Platformer
     public class RegionSnapshotCamera : MonoBehaviour
     {
         [Header("来源")]
+        [InspectorName("来源主相机")]
         [Tooltip("主相机引用：动态模式读取它的视野；静态模式仍由传送门控制器用作跟随相机")]
         public Camera sourceCamera;
 
         // 尺寸参数由 PortalPair 统一配置并下发；这里保留 public 供运行时使用，
         // 不在 RegionSnapshotCamera 的 Inspector 中重复显示。
-        [HideInInspector] public bool useDynamicSize = false;
-        [HideInInspector] public Vector2 cameraSizeMultiplier = new Vector2(1.2f, 2f);
-        [HideInInspector] public float captureWidth = 50f;
-        [HideInInspector] public float captureHeight = 50f;
+        [HideInInspector]
+        [InspectorName("使用动态画面尺寸")]
+        public bool useDynamicSize = false;
+        [HideInInspector]
+        [InspectorName("主相机视野尺寸倍率")]
+        public Vector2 cameraSizeMultiplier = new Vector2(1.2f, 2f);
+        [HideInInspector]
+        [InspectorName("固定捕获宽度")]
+        public float captureWidth = 50f;
+        [HideInInspector]
+        [InspectorName("固定捕获高度")]
+        public float captureHeight = 50f;
 
         [Header("捕获相机")]
+        [InspectorName("捕获相机")]
         [Tooltip("真正执行渲染的相机（正交）")]
         public Camera captureCamera;
 
+        [InspectorName("每世界单位像素数")]
         [Tooltip("生成图像的像素密度（每世界单位的像素数）")]
         public float pixelsPerUnit = 40f;
 
+        [InspectorName("最大纹理尺寸")]
         [Tooltip("生成贴图的尺寸上限")]
         public int maxTextureSize = 2048;
 
+        [InspectorName("捕获间隔（秒）")]
         [Tooltip("两次捕获之间的间隔（秒），0 表示每帧渲染")]
         public float captureInterval = 0f;
 
         [Header("输出")]
+        [InspectorName("输出精灵渲染器")]
         [Tooltip("显示捕获画面的精灵渲染器")]
         public SpriteRenderer output;
 

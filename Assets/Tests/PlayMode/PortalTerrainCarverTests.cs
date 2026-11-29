@@ -166,6 +166,43 @@ namespace Platformer.Tests
         }
 
         [UnityTest]
+        public IEnumerator Carve_Query_Tracks_Overlap_And_Keeps_Other_Portal_Open()
+        {
+            PortalPair pair = _rig.Pair;
+            var carver = pair.GetComponent<PortalTerrainCarver>();
+            Tilemap terrain = _rig.Terrain.Tilemap;
+            _rig.B.Facing = _rig.A.Facing;
+            _rig.B.transform.SetPositionAndRotation(
+                _rig.A.transform.position, _rig.A.transform.rotation);
+            Physics2D.SyncTransforms();
+            yield return new WaitForFixedUpdate();
+            yield return null;
+
+            bool found = false;
+            Vector3Int carvedCell = default;
+            foreach (Vector3Int cell in terrain.cellBounds.allPositionsWithin)
+            {
+                if (!carver.IsCellCarvedByOtherPortal(terrain, cell, CaptureGroupSide.A) ||
+                    !carver.IsCellCarvedByOtherPortal(terrain, cell, CaptureGroupSide.B)) continue;
+                carvedCell = cell;
+                found = true;
+                break;
+            }
+            Assert.IsTrue(found, "重叠门洞应同时记录 A/B 实际裁剪来源。");
+
+            _rig.B.gameObject.SetActive(false);
+            yield return new WaitForFixedUpdate();
+            yield return null;
+
+            Assert.IsTrue(carver.IsCellCarvedByOtherPortal(
+                terrain, carvedCell, CaptureGroupSide.B),
+                "B 关闭后，另一扇 A 门的裁剪仍应保留。");
+            Assert.IsFalse(carver.IsCellCarvedByOtherPortal(
+                terrain, carvedCell, CaptureGroupSide.A),
+                "B 关闭后，该格不应再带有 B 的裁剪来源。");
+        }
+
+        [UnityTest]
         public IEnumerator Carve_Leaves_Top_Support_Strip()
         {
             PortalPair pair = _rig.Pair;
@@ -331,6 +368,33 @@ namespace Platformer.Tests
                 "旋转门的背向矩形内部应被切除。");
             Assert.IsNotNull(Physics2D.OverlapPoint(outside, _groundMask),
                 "旋转门背向矩形之外的地形应保留。");
+        }
+
+        [UnityTest]
+        public IEnumerator Placement_Restores_Old_Carve_And_Carves_New_Surface()
+        {
+            PortalPair pair = _rig.Pair;
+            CaptureDisplayGroup groupA = _rig.A;
+            Vector2 oldInside = (Vector2)groupA.transform.position + groupA.BackDirection * 0.2f;
+            Assert.IsNull(Physics2D.OverlapPoint(oldInside, _groundMask),
+                "放门前，旧门洞内部应已切除。");
+
+            _rig.Player.Teleport(new Vector2(-6f, 0.5f));
+            Physics2D.SyncTransforms();
+            Vector2 origin = _rig.Player.CenterPoint.transform.position;
+            Assert.IsTrue(pair.TryPlacePortal(
+                CaptureGroupSide.A, origin, origin + Vector2.right * 0.2f));
+            Assert.AreEqual(-4.1f, groupA.transform.position.x, 0.001f,
+                "射线应命中测试 Tilemap 的左侧外表面。");
+
+            yield return new WaitForFixedUpdate();
+            yield return null;
+
+            Assert.IsNotNull(Physics2D.OverlapPoint(oldInside, _groundMask),
+                "放门后，旧门洞的地形碰撞应恢复。");
+            Vector2 newInside = (Vector2)groupA.transform.position + groupA.BackDirection * 0.2f;
+            Assert.IsNull(Physics2D.OverlapPoint(newInside, _groundMask),
+                "放门后，新命中表面的门洞应正确切除。");
         }
     }
 }

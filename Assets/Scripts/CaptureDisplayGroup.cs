@@ -33,89 +33,117 @@ namespace Platformer
     /// </summary>
     public class CaptureDisplayGroup : MonoBehaviour
     {
+        [InspectorName("门组")]
         [Tooltip("本组是 A 还是 B；会自动和另一侧配对")]
         public CaptureGroupSide side = CaptureGroupSide.A;
 
+        [InspectorName("另一扇门")]
         [Tooltip("自动解析出的另一扇门，无需手填")]
         public CaptureDisplayGroup partner;
 
         [Header("内部引用")]
+        [InspectorName("捕获控制器")]
         [Tooltip("本组的捕获控制器")]
         public RegionSnapshotCamera capture;
+        [InspectorName("画面输出精灵")]
         [Tooltip("本组的画面精灵（会被对方那组画上画面）；启动时自动查找 Portal View")]
         public SpriteRenderer output;
 
+        [InspectorName("画面视觉中心")]
         [Tooltip("传送门画面的父节点（视觉中心）；启动时自动查找 Portal View Center")]
         public Transform viewCenter;
 
+        [InspectorName("画面显示对象")]
         [Tooltip("本门显示精灵所在的游戏对象（开始时自动获取）")]
         public GameObject viewObject;
 
+        [InspectorName("半屏中线间隔（像素）")]
         [Tooltip("左右两半在中线各让出的像素数。留一点缝可以避免半屏拼接把共用像素列放大成一条亮线")]
         [Range(0f, 16f)] public float centerGapPixels = 1f;
 
         [Header("另一扇门透明度")]
+        [InspectorName("另一扇门淡出距离")]
         [Tooltip("玩家离一扇门小于该距离时，另一扇门线性变透明；距离 0 时完全透明。单位与颜色距离公式一致")]
         [Min(0f)] public float otherViewFadeDistance = 3f;
 
         [Header("门位置提示对象")]
+        [InspectorName("光带渲染器")]
         [Tooltip("场景中的静态光带 SpriteRenderer；不再运行时创建")]
         public SpriteRenderer hintRenderer;
 
+        [InspectorName("光带粒子系统")]
         [Tooltip("场景中的静态粒子系统；不再运行时创建")]
         public ParticleSystem hintParticles;
 
+        [InspectorName("光带长度")]
         [Tooltip("光带沿门朝向方向的长度（世界单位）")]
         [Min(0.01f)] public float hintBeamLength = 0.45f;
 
+        [InspectorName("光带额外高度")]
         [Tooltip("细线高度比传送门对的门洞高度多出的世界单位（两端露在门洞外）")]
         public float hintExtraHeight = 0.3f;
 
+        [InspectorName("光带核心宽度")]
         [Tooltip("细线核心宽度（占光带长度的比例）")]
         [Range(0.02f, 0.5f)] public float hintCoreWidth = 0.18f;
 
+        [InspectorName("光带流光速度")]
         [Tooltip("流光速度")]
         public float hintFlowSpeed = 2.5f;
 
+        [InspectorName("光带端部高亮宽度")]
         [Tooltip("两端高亮宽度（纹理纵向比例）")]
         [Range(0.02f, 0.5f)] public float hintEndWidth = 0.12f;
 
+        [InspectorName("光带整体透明度")]
         [Tooltip("整体透明度")]
         [Range(0f, 1f)] public float hintAlpha = 0.5f;
 
         // 仅由代码配置，避免已有场景组件的序列化值覆盖此频率。
-        [System.NonSerialized] public float hintBreathFrequency = 0.5f;
+        [System.NonSerialized]
+        [InspectorName("光带呼吸频率")]
+        public float hintBreathFrequency = 0.5f;
 
+        [InspectorName("光带噪音强度")]
         [Tooltip("噪音失真强度")]
         [Range(0f, 0.3f)] public float hintNoiseStrength = 0.05f;
 
+        [InspectorName("光带噪音缩放")]
         [Tooltip("噪音缩放")]
         [Min(0.01f)] public float hintNoiseScale = 7f;
 
+        [InspectorName("光带噪音流动速度")]
         [Tooltip("噪音流动速度（纹理两轴持续滚动）")]
         public float hintNoiseSpeed = 0.9f;
 
+        [InspectorName("光带背面偏移")]
         [Tooltip("细线向门朝向反方向（门的背面）偏移的世界单位")]
         public float hintBackOffset = 0.1f;
 
         [Header("门位置提示粒子")]
+        [InspectorName("提示粒子前进速度")]
         [Tooltip("粒子沿门朝向方向的基础前进速度（实际速度为其 1/4）")]
         public float hintParticleSpeed = 1.8f;
 
+        [InspectorName("提示粒子发射速率")]
         [Tooltip("粒子发射速率（实际发射率为其 1/4）")]
         [Min(0f)] public float hintParticleRate = 45f;
 
+        [InspectorName("提示粒子存活时间")]
         [Tooltip("粒子基础存活时间（实际生命周期为其 1.5 倍）")]
         [Min(0.01f)] public float hintParticleLifetime = 1f;
 
+        [InspectorName("粒子区域高度内缩")]
         [Tooltip("粒子发射区域比门洞高度小多少（世界单位）")]
         [Min(0f)] public float hintParticleHeightInset = 0.1f;
 
         [Header("玩家")]
+        [InspectorName("绑定玩家")]
         [Tooltip("本对传送门绑定的玩家游戏对象，由传送门对下发，无需手填")]
         public GameObject player;
 
         [Header("传送门")]
+        [InspectorName("门朝向")]
         [Tooltip("门的朝向：定义出口在竖直方向的哪一侧；传送时据此决定出面对方向")]
         [SerializeField] PortalFacing facing = PortalFacing.Right;
 
@@ -136,31 +164,40 @@ namespace Platformer
         bool _hasLastFacing;
 
         [Header("遮罩")]
+        [InspectorName("上遮罩节点")]
         [Tooltip("上遮罩节点；启动时自动查找 View Mask Top")]
         public Transform maskTop;
+        [InspectorName("下遮罩节点")]
         [Tooltip("下遮罩节点；启动时自动查找 View Mask Bottom")]
         public Transform maskBottom;
 
         [Header("开门动画")]
+        [InspectorName("开门动画时长")]
         [Tooltip("开门动画时长（秒）：上下遮罩偏移从 0 增长到传送门对配置值")]
         [Min(0f)] public float openDuration = 0.6f;
 
+        [InspectorName("开门动画曲线")]
         [Tooltip("开门曲线：0 = 关闭，1 = 完全打开")]
         public AnimationCurve openCurve = AnimationCurve.EaseInOut(0f, 0f, 1f, 1f);
 
         [Header("连接画面渐变")]
+        [InspectorName("连接画面渐变时长")]
         [Tooltip("单门纹理与双门捕获画面之间的渐变时长；与遮罩开门动画相互独立")]
         [Min(0f)] public float connectionRevealDuration = 0.5f;
 
+        [InspectorName("连接画面渐变曲线")]
         [Tooltip("连接渐变曲线：0 = 单门纹理，1 = 双门捕获画面")]
         public AnimationCurve connectionRevealCurve = AnimationCurve.EaseInOut(0f, 0f, 1f, 1f);
 
+        [InspectorName("单门纹理噪音缩放")]
         [Tooltip("单门程序纹理的噪音缩放")]
         [Min(0.01f)] public float closedNoiseScale = 7f;
 
+        [InspectorName("单门纹理噪音速度")]
         [Tooltip("单门程序纹理的噪音流动速度")]
         public float closedNoiseSpeed = 0.9f;
 
+        [InspectorName("单门纹理流光速度")]
         [Tooltip("单门程序纹理的纵向流光速度")]
         public float closedFlowSpeed = 2.5f;
 
@@ -169,6 +206,9 @@ namespace Platformer
 
         /// <summary>开门动画已播放次数（调试/测试用，含 OnEnable 的首次播放）。</summary>
         public int OpenAnimationCount { get; private set; }
+
+        /// <summary>异色直接命中闪光已触发次数（调试/测试用）。</summary>
+        public int OppositeHitFlashCount { get; private set; }
 
         /// <summary>门位置提示的渲染器（调试/测试用）。</summary>
         public SpriteRenderer HintRenderer => _hint;
@@ -352,15 +392,21 @@ namespace Platformer
         Material _beamMaterial;
         Material _viewMaterial;
 
-        static readonly Color HintBlue = new Color(0.35f, 0.65f, 1f, 1f);
-        static readonly Color HintRed = new Color(1f, 0.35f, 0.35f, 1f);
+        internal static readonly Color HintBlue = new Color(0.35f, 0.65f, 1f, 1f);
+        internal static readonly Color HintRed = new Color(1f, 0.35f, 0.35f, 1f);
         static readonly int ConnectionRevealId = Shader.PropertyToID("_ConnectionReveal");
         static readonly int OpenBrightnessId = Shader.PropertyToID("_OpenBrightness");
         static readonly int PortalColorId = Shader.PropertyToID("_PortalColor");
         static readonly int ClosedNoiseScaleId = Shader.PropertyToID("_ClosedNoiseScale");
         static readonly int ClosedNoiseSpeedId = Shader.PropertyToID("_ClosedNoiseSpeed");
         static readonly int ClosedFlowSpeedId = Shader.PropertyToID("_ClosedFlowSpeed");
-        const string PortalLightBandLayer = "Portal light band";
+        static readonly int OppositeFlashId = Shader.PropertyToID("_OppositeFlash");
+        static readonly int OppositeFlashBrightnessId = Shader.PropertyToID("_OppositeFlashBrightness");
+        static readonly int OppositeNoiseScaleId = Shader.PropertyToID("_OppositeNoiseScale");
+        static readonly int OppositeNoiseSpeedId = Shader.PropertyToID("_OppositeNoiseSpeed");
+        static readonly int OppositeStripeScaleId = Shader.PropertyToID("_OppositeStripeScale");
+        static readonly int OppositeStripeSpeedId = Shader.PropertyToID("_OppositeStripeSpeed");
+        internal const string PortalLightBandLayer = "Portal light band";
         static Texture2D _hintTexture;
         static Sprite _hintSprite;
         static Material _particleMaterial;
@@ -377,6 +423,10 @@ namespace Platformer
         float _connectionRevealStart;
         float _connectionRevealTarget;
         bool _isConnectionTransitioning;
+
+        float _oppositeFlashElapsed;
+        float _oppositeFlashWeight;
+        bool _isOppositeFlashing;
 
         void Awake()
         {
@@ -423,6 +473,7 @@ namespace Platformer
 
         void OnDisable()
         {
+            ResetOppositeHitFlash();
             SetConnectionClosedImmediate();
 
             PortalPair pair = Pair;
@@ -615,6 +666,47 @@ namespace Platformer
             ApplyMaskOffsets(_openProgress);
         }
 
+        /// <summary>异色子弹直接命中本门时，播放一次轻量条纹噪音闪光。</summary>
+        public void PlayOppositeHitFlash()
+        {
+            PortalPair pair = Pair;
+            float duration = pair != null ? pair.oppositeHitFlashDuration : 0f;
+            float strength = pair != null ? pair.oppositeHitFlashStrength : 0f;
+            float brightness = pair != null ? pair.oppositeHitFlashBrightness : 0f;
+            OppositeHitFlashCount++;
+            _oppositeFlashElapsed = 0f;
+            _oppositeFlashWeight = duration > 0f ? 1f : 0f;
+            _isOppositeFlashing = _oppositeFlashWeight > 0f &&
+                                  (strength > 0f || brightness > 0f);
+            if (!_isOppositeFlashing) _oppositeFlashWeight = 0f;
+            EnsureViewMaterial();
+            ApplyViewMaterialProperties();
+        }
+
+        void AdvanceOppositeHitFlash()
+        {
+            if (!_isOppositeFlashing) return;
+
+            PortalPair pair = Pair;
+            float duration = pair != null ? pair.oppositeHitFlashDuration : 0f;
+            _oppositeFlashElapsed += Time.deltaTime;
+            float t = duration > 0f
+                ? Mathf.Clamp01(_oppositeFlashElapsed / duration)
+                : 1f;
+            _oppositeFlashWeight = 1f - t;
+            if (t < 1f) return;
+
+            _isOppositeFlashing = false;
+            _oppositeFlashWeight = 0f;
+        }
+
+        void ResetOppositeHitFlash()
+        {
+            _oppositeFlashElapsed = 0f;
+            _oppositeFlashWeight = 0f;
+            _isOppositeFlashing = false;
+        }
+
         void AdvanceOpenAnimation()
         {
             if (!_isOpening) return;
@@ -737,6 +829,21 @@ namespace Platformer
             _viewMaterial.SetFloat(ClosedNoiseScaleId, Mathf.Max(0.01f, closedNoiseScale));
             _viewMaterial.SetFloat(ClosedNoiseSpeedId, closedNoiseSpeed);
             _viewMaterial.SetFloat(ClosedFlowSpeedId, closedFlowSpeed);
+            PortalPair pair = Pair;
+            _viewMaterial.SetFloat(OppositeFlashId,
+                Mathf.Clamp01(pair != null ? pair.oppositeHitFlashStrength : 0f) *
+                _oppositeFlashWeight);
+            _viewMaterial.SetFloat(OppositeFlashBrightnessId,
+                Mathf.Clamp01(pair != null ? pair.oppositeHitFlashBrightness : 0f) *
+                _oppositeFlashWeight);
+            _viewMaterial.SetFloat(OppositeNoiseScaleId,
+                Mathf.Max(0.01f, pair != null ? pair.oppositeHitNoiseScale : 1f));
+            _viewMaterial.SetFloat(OppositeNoiseSpeedId,
+                pair != null ? pair.oppositeHitNoiseSpeed : 0f);
+            _viewMaterial.SetFloat(OppositeStripeScaleId,
+                Mathf.Max(0.01f, pair != null ? pair.oppositeHitStripeScale : 1f));
+            _viewMaterial.SetFloat(OppositeStripeSpeedId,
+                pair != null ? pair.oppositeHitStripeSpeed : 0f);
         }
 
         /// <summary>接收 PortalPair 下发的玩家实例。</summary>
@@ -902,7 +1009,7 @@ namespace Platformer
             _particles.Play(true);
         }
 
-        static Material ParticleMaterial
+        internal static Material ParticleMaterial
         {
             get
             {
@@ -976,6 +1083,7 @@ namespace Platformer
         {
             AdvanceOpenAnimation();
             AdvanceConnectionTransition();
+            AdvanceOppositeHitFlash();
             ApplyHalfCrop();
             UpdateMasks();
             UpdateHint();

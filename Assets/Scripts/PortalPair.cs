@@ -4,6 +4,7 @@
 using System;
 using UnityEngine;
 using UnityEngine.Serialization;
+using UnityEngine.Tilemaps;
 
 namespace Platformer
 {
@@ -17,73 +18,132 @@ namespace Platformer
     public class PortalPair : MonoBehaviour
     {
         [Header("玩家")]
+        [InspectorName("玩家对象")]
         [Tooltip("玩家对象，遮罩朝向和传送都以它为参照")]
         public Transform player;
 
+        [InspectorName("玩家眼睛高度偏移")]
         [Tooltip("眼睛相对玩家中心点的高度（世界单位）")]
         public float playerEyeOffset = 0.4f;
 
         [Header("玩家与相机总控")]
-        [Tooltip("统一处理输入、相机镜像和相机传送；留空时从跟随相机解析。")]
+        [InspectorName("玩家与相机总控")]
+        [Tooltip("处理相机镜像和相机传送；留空时从跟随相机解析。放门请求由玩家输入系统直接调用")]
         [FormerlySerializedAs("cameraMirror")]
         public PlayerControlManager playerControl;
 
         [Header("传送")]
+        [InspectorName("传送冷却时间")]
         [Tooltip("传送冷却（秒），一对门共享，避免连续帧反复触发")]
         [Min(0f)] public float teleportCooldown = 0.25f;
 
+        [InspectorName("传送后保留速度")]
         [Tooltip("传送后是否保留速度（两门朝向相同则水平速度取反，相背则保持）")]
         public bool preserveVelocity = true;
 
         [Header("碰撞箱")]
+        [InspectorName("门碰撞箱厚度")]
         [Tooltip("传送门薄碰撞箱的厚度（世界单位）；越薄越依赖连续碰撞")]
         [Min(0.001f)] public float gateThickness = 0.05f;
 
+        [InspectorName("门碰撞接触后移距离")]
         [Tooltip("玩家接触碰撞箱沿传送门开口反方向后退的距离（世界单位），用于减少出口处的重复接触传送；只偏移碰撞体，不移动门本体")]
         [Min(0f)] public float gateContactOffset = 0.04f;
+        [InspectorName("出口额外安全距离")]
         [Tooltip("出口中心碰撞点越过门碰撞箱外表面的额外安全距离（世界单位），范围 0~任意正值；0 表示只保留碰撞体与半径所需间距，过大可能让出口位置明显外移")]
         [Min(0f)] public float exitMargin = 0.03f;
 
         [Header("门洞")]
+        [InspectorName("上遮罩垂直偏移")]
         [Tooltip("上遮罩相对门中心的 Y 偏移（世界单位）；两扇门共用")]
         public float maskTopOffset = 1.5f;
 
+        [InspectorName("下遮罩垂直偏移")]
         [Tooltip("下遮罩相对门中心的 Y 偏移（世界单位）；两扇门共用")]
         public float maskBottomOffset = -1.5f;
 
         [Header("传送门画面尺寸")]
+        [InspectorName("使用动态画面尺寸")]
         [Tooltip("关闭：使用固定 captureWidth × captureHeight；开启：使用主相机视野 × cameraSizeMultiplier")]
         public bool useDynamicSize = false;
 
+        [InspectorName("主相机视野尺寸倍率")]
         [Tooltip("动态模式：X = 宽度相对主相机宽度的倍率，Y = 高度相对主相机高度的倍率")]
         public Vector2 cameraSizeMultiplier = new Vector2(1.2f, 2f);
 
+        [InspectorName("固定捕获宽度")]
         [Tooltip("静态模式：捕获矩形宽度（世界单位）")]
         [Min(0.01f)] public float captureWidth = 50f;
 
+        [InspectorName("固定捕获高度")]
         [Tooltip("静态模式：捕获矩形高度（世界单位）")]
         [Min(0.01f)] public float captureHeight = 50f;
 
         [Header("画面透明仲裁")]
+        [InspectorName("开口法向接近权重")]
         [Tooltip("开口法向距离在接近评分中的权重")]
         [Min(0f)] public float approachNormalWeight = 1f;
 
+        [InspectorName("门面切向接近权重")]
         [Tooltip("沿门面方向的偏移在接近评分中的权重")]
         [Min(0f)] public float approachTangentWeight = 1f;
 
+        [InspectorName("门背接近惩罚")]
         [Tooltip("玩家位于门背面时增加的接近惩罚分")]
         [Min(0f)] public float approachBackPenalty = 10f;
 
+        [Header("射击协调")]
+        [InspectorName("门体离墙悬浮距离")]
+        [Tooltip("放门时，门中心沿命中表面法线向外偏移的距离（世界单位）；0 = 贴合墙面")]
+        [Min(0f)] public float placementSurfaceOffset = 0.1f;
+
+        [InspectorName("未命中子弹射程")]
+        [Tooltip("射线未命中且无法从相机计算可视范围时使用的子弹射程（世界单位）")]
+        [Min(0.01f)] public float placementMissDistanceFallback = 50f;
+
+        [Header("异色命中闪光")]
+        [InspectorName("异色命中闪光时长")]
+        [Tooltip("异色子弹直接命中另一扇门时，条纹闪光持续的时间（秒）")]
+        [Min(0f)] public float oppositeHitFlashDuration = 0.18f;
+
+        [InspectorName("异色命中条纹强度")]
+        [Tooltip("条纹噪音画面与原捕获画面的最大混合强度，建议保持较低")]
+        [Range(0f, 1f)] public float oppositeHitFlashStrength = 0.16f;
+
+        [InspectorName("异色命中闪光亮度")]
+        [Tooltip("闪光期间叠加的门颜色亮度，0 表示只显示条纹混合")]
+        [Range(0f, 1f)] public float oppositeHitFlashBrightness = 0.12f;
+
+        [InspectorName("异色命中噪音缩放")]
+        [Tooltip("闪光条纹使用的噪音缩放")]
+        [Min(0.01f)] public float oppositeHitNoiseScale = 7f;
+
+        [InspectorName("异色命中噪音速度")]
+        [Tooltip("闪光条纹的噪音流动速度")]
+        public float oppositeHitNoiseSpeed = 1.8f;
+
+        [InspectorName("异色命中条纹密度")]
+        [Tooltip("闪光期间单位 UV 内的纵向条纹密度")]
+        [Min(0.01f)] public float oppositeHitStripeScale = 28f;
+
+        [InspectorName("异色命中条纹速度")]
+        [Tooltip("闪光期间条纹的纵向流动速度")]
+        public float oppositeHitStripeSpeed = 4f;
+
         [Header("地形开洞")]
+        [InspectorName("启用地形开洞")]
         [Tooltip("传送门激活时，把门洞矩形覆盖到的地形格改为无碰撞，再重建 CompositeCollider2D")]
         public bool carveTerrain = true;
 
+        [InspectorName("开洞纵深")]
         [Tooltip("开洞矩形沿门朝向反方向的长度（世界单位）")]
         [Min(0.01f)] public float carveWidth = 0.5f;
 
+        [InspectorName("开洞前向扩展")]
         [Tooltip("为了让玩家碰撞体能贴到门面，额外向门面方向扩展的长度；0 = 严格从中轴开始")]
         [Min(0f)] public float carveFrontMargin = 0.1f;
 
+        [InspectorName("开洞顶部边距")]
         [Tooltip("开洞顶边向下缩进的距离，保留一条地形碰撞支撑玩家；0 = 与门洞顶边齐平")]
         [Min(0f)] public float carveTopMargin = 0.12f;
 
@@ -112,14 +172,22 @@ namespace Platformer
         Vector2 _previousPlayerPosition;
         int _observedPlayerRevision;
         bool _hasPlayerBaseline;
+        readonly RaycastHit2D[] _placementHits = new RaycastHit2D[16];
+        PortalPlacementSystem _placementSystem;
+        PortalProjectileSystem _projectileSystem;
 
         /// <summary>一个物理步内的门位姿与速度；角度始终使用物理根节点的 Z 旋转。</summary>
         struct PortalFrameState
         {
+            [InspectorName("位置")]
             public Vector2 Position;
+            [InspectorName("角度")]
             public float Angle;
+            [InspectorName("朝向符号")]
             public float FacingSign;
+            [InspectorName("线速度")]
             public Vector2 LinearVelocity;
+            [InspectorName("角速度")]
             public float AngularVelocity;
 
             public Vector2 Right => DirectionFromUp(Angle - 90f);
@@ -159,12 +227,19 @@ namespace Platformer
 
         sealed class PortalMotion
         {
+            [InspectorName("门显示组")]
             public CaptureDisplayGroup Group;
+            [InspectorName("门碰撞刚体")]
             public Rigidbody2D Body;
+            [InspectorName("上一物理步状态")]
             public PortalFrameState Previous;
+            [InspectorName("当前物理步状态")]
             public PortalFrameState Current;
+            [InspectorName("已有上一物理步状态")]
             public bool HasPrevious;
+            [InspectorName("等待处理门体重定位")]
             public bool RelocationPending;
+            [InspectorName("本物理步发生非连续位移")]
             public bool DiscontinuousThisStep;
         }
 
@@ -198,6 +273,8 @@ namespace Platformer
             PushPlayerToGroups();
             PushViewSettingsToGroups();
             IgnorePlayerBodyCollision();
+            _placementSystem = new PortalPlacementSystem(this);
+            _projectileSystem = GetComponent<PortalProjectileSystem>();
         }
 
         void Start()
@@ -244,6 +321,7 @@ namespace Platformer
             _automaticViewSource = null;
             _wasLinked = false;
             _forceCapture = false;
+            if (_projectileSystem != null) _projectileSystem.ReleaseAllProjectiles();
             ResetMotionTracking();
         }
 
@@ -638,6 +716,194 @@ namespace Platformer
             }
         }
 
+        /// <summary>
+        /// 对一次玩家射击做射线检测，并在同一帧独立调度放门系统和子弹系统。
+        /// 返回值只表示门是否成功生成；未命中或放门失败不会撤销子弹视觉。
+        /// </summary>
+        public bool TryPlacePortal(CaptureGroupSide side, Vector2 origin, Vector2 mouseTarget)
+        {
+            if (!isActiveAndEnabled || player == null) return false;
+            if (side != CaptureGroupSide.A && side != CaptureGroupSide.B) return false;
+
+            var controller = player.GetComponent<PlayerController2D>();
+            if (controller == null) return false;
+
+            Vector2 delta = mouseTarget - origin;
+            if (delta.sqrMagnitude <= 0.00000001f) return false;
+
+            int layerMask = controller.groundMask.value & ~controller.portalContactMask.value;
+            if (layerMask == 0) return false;
+
+            Vector2 direction = delta.normalized;
+            var terrainFilter = new ContactFilter2D
+            {
+                useLayerMask = true,
+                layerMask = layerMask,
+                useTriggers = false
+            };
+            var shotFilter = terrainFilter;
+            shotFilter.layerMask = layerMask | (1 << GateLayer);
+
+            if (!TryFindNearestPlacementHit(
+                    origin, direction, shotFilter, out RaycastHit2D originalHit))
+            {
+                Vector2 missEnd = origin + direction * ResolveMissDistance(origin);
+                if (_projectileSystem != null)
+                    _projectileSystem.Launch(side, origin, missEnd, false);
+                return false;
+            }
+
+            bool placed = false;
+            Action oppositeHitFlash = ResolveOppositeHitFlash(side, originalHit.collider);
+            if (CanAttemptPlacementFromHit(side, originalHit))
+            {
+                bool surfaceReady = _placementSystem.CheckSurfaceBeforeClosing(
+                    side, originalHit, shotFilter, out bool hitSamePortal);
+                if (surfaceReady || hitSamePortal)
+                {
+                    ClosePortalForPlacement(side);
+                    if (TryFindNearestPlacementHit(
+                            origin, direction, terrainFilter, out RaycastHit2D placementHit) &&
+                        CanAttemptPlacementFromHit(side, placementHit))
+                    {
+                        placed = _placementSystem.TryPlace(side, placementHit, terrainFilter);
+                    }
+                }
+            }
+
+            if (_projectileSystem != null)
+                _projectileSystem.Launch(side, origin, originalHit.point, true, oppositeHitFlash);
+            return placed;
+        }
+
+        bool TryFindNearestPlacementHit(
+            Vector2 origin, Vector2 direction, ContactFilter2D filter,
+            out RaycastHit2D nearest)
+        {
+            int hitCount = Physics2D.Raycast(
+                origin, direction, filter, _placementHits, Mathf.Infinity);
+
+            Rigidbody2D playerBody = player.GetComponent<Rigidbody2D>();
+            nearest = default;
+            bool found = false;
+            for (int i = 0; i < hitCount; i++)
+            {
+                RaycastHit2D hit = _placementHits[i];
+                if (hit.collider == null) continue;
+                if (IsForeignGate(hit.collider)) continue;
+                if (hit.collider.attachedRigidbody == playerBody && playerBody != null) continue;
+                if (hit.collider.transform == player || hit.collider.transform.IsChildOf(player)) continue;
+                if (found && hit.distance >= nearest.distance) continue;
+
+                nearest = hit;
+                found = true;
+            }
+            return found;
+        }
+
+        Action ResolveOppositeHitFlash(CaptureGroupSide shotSide, Collider2D collider)
+        {
+            CaptureDisplayGroup target = null;
+            if (shotSide == CaptureGroupSide.A && collider == _gateB) target = _groupB;
+            else if (shotSide == CaptureGroupSide.B && collider == _gateA) target = _groupA;
+            return target != null ? target.PlayOppositeHitFlash : (Action)null;
+        }
+
+        bool CanAttemptPlacementFromHit(CaptureGroupSide side, RaycastHit2D hit)
+        {
+            CaptureGroupSide other = side == CaptureGroupSide.A
+                ? CaptureGroupSide.B : CaptureGroupSide.A;
+            if ((GetPortalSurfaceSides(hit.collider) & (1 << (int)other)) != 0) return false;
+            return _placementSystem != null &&
+                   PortalPlacementSystem.CanPlaceOnSurface(side, hit);
+        }
+
+        internal bool IsForeignGate(Collider2D collider)
+        {
+            return collider.gameObject.layer == GateLayer &&
+                   collider != _gateA && collider != _gateB;
+        }
+
+        internal int GetPortalSurfaceSidesAtPoint(Vector2 point, Vector2 normal)
+        {
+            return GetGateSurfaceSideAtPoint(_gateA, _groupA, point, normal) |
+                   GetGateSurfaceSideAtPoint(_gateB, _groupB, point, normal);
+        }
+
+        int GetGateSurfaceSideAtPoint(
+            BoxCollider2D gate, CaptureDisplayGroup group, Vector2 point, Vector2 normal)
+        {
+            if (gate == null || group == null || !gate.enabled ||
+                !group.gameObject.activeInHierarchy) return 0;
+            if (Vector2.Dot(group.OpeningDirection, normal) < 0.999f) return 0;
+
+            Vector2 local = gate.transform.InverseTransformPoint(point);
+            Vector2 delta = local - gate.offset;
+            float normalTolerance = gate.size.x * 0.5f +
+                                    Mathf.Max(0f, placementSurfaceOffset) + 0.05f;
+            if (Mathf.Abs(delta.x) > normalTolerance ||
+                Mathf.Abs(delta.y) > gate.size.y * 0.5f + 0.001f) return 0;
+            return 1 << (int)group.side;
+        }
+
+        internal int GetPortalSurfaceSides(Collider2D collider)
+        {
+            if (collider == null) return 0;
+
+            int sides = 0;
+            if (collider == _gateA) sides |= 1 << (int)CaptureGroupSide.A;
+            if (collider == _gateB) sides |= 1 << (int)CaptureGroupSide.B;
+            if (_terrainCarver != null)
+                sides |= _terrainCarver.GetPortalColliderSides(collider);
+            return sides;
+        }
+
+        void ClosePortalForPlacement(CaptureGroupSide side)
+        {
+            CaptureDisplayGroup group = GetGroup(side);
+            if (group != null && group.gameObject.activeSelf)
+                group.gameObject.SetActive(false);
+            Physics2D.SyncTransforms();
+        }
+
+        internal bool IsCellCarvedByOtherPortal(
+            Tilemap tilemap, Vector3Int cell, CaptureGroupSide side)
+        {
+            return _terrainCarver != null &&
+                   _terrainCarver.IsCellCarvedByOtherPortal(tilemap, cell, side);
+        }
+
+        float ResolveMissDistance(Vector2 origin)
+        {
+            Camera camera = playerControl != null
+                ? playerControl.GetComponent<Camera>()
+                : null;
+            if (camera == null) camera = Camera.main;
+
+            if (camera != null)
+            {
+                float halfHeight = 0f;
+                if (camera.orthographic)
+                {
+                    halfHeight = camera.orthographicSize;
+                }
+                else
+                {
+                    float depth = camera.transform.InverseTransformPoint(origin).z;
+                    if (depth > 0f)
+                        halfHeight = depth * Mathf.Tan(camera.fieldOfView * 0.5f * Mathf.Deg2Rad);
+                }
+
+                float halfWidth = halfHeight * Mathf.Abs(camera.aspect);
+                float distance = 4f * Mathf.Sqrt(
+                    halfHeight * halfHeight + halfWidth * halfWidth);
+                if (distance > 0f && !float.IsNaN(distance) && !float.IsInfinity(distance))
+                    return distance;
+            }
+
+            return Mathf.Max(0.01f, placementMissDistanceFallback);
+        }
+
         /// <summary>把绑定的玩家实例下发给本对传送门下的每一个 CaptureDisplayGroup。</summary>
         public void PushPlayerToGroups()
         {
@@ -807,8 +1073,8 @@ namespace Platformer
         }
 
         /// <summary>
-        /// CaptureDisplayGroup 在 OnEnable/OnDisable 时调用：双门连接期间在关卡地形上
-        /// 按门洞矩形开洞，单门或门停用后恢复。传送碰撞箱本身不在这里处理。
+        /// CaptureDisplayGroup 在 OnEnable/OnDisable 时调用：激活门在关卡地形上
+        /// 按门洞矩形开洞，门停用后恢复。异色门在同色重放期间仍保持自己的门洞。
         /// </summary>
         public void SetPortalTerrainState(CaptureDisplayGroup group, bool open)
         {
@@ -817,7 +1083,7 @@ namespace Platformer
 
             EnsureTerrainCarver();
             if (_terrainCarver != null)
-                _terrainCarver.SetPortal(group, open && IsLinked && IsPortalActive(group));
+                _terrainCarver.SetPortal(group, open && IsPortalActive(group));
         }
 
         /// <summary>
@@ -843,9 +1109,9 @@ namespace Platformer
             _terrainCarver.enabled = true;
 
             if (_groupA != null)
-                _terrainCarver.SetPortal(_groupA, IsLinked && IsPortalActive(_groupA));
+                _terrainCarver.SetPortal(_groupA, IsPortalActive(_groupA));
             if (_groupB != null)
-                _terrainCarver.SetPortal(_groupB, IsLinked && IsPortalActive(_groupB));
+                _terrainCarver.SetPortal(_groupB, IsPortalActive(_groupB));
         }
 
         void SyncTerrainCarverPortals()
@@ -862,8 +1128,8 @@ namespace Platformer
                 return;
             }
 
-            _terrainCarver.SetPortal(_groupA, IsLinked && IsPortalActive(_groupA));
-            _terrainCarver.SetPortal(_groupB, IsLinked && IsPortalActive(_groupB));
+            _terrainCarver.SetPortal(_groupA, IsPortalActive(_groupA));
+            _terrainCarver.SetPortal(_groupB, IsPortalActive(_groupB));
         }
 
         void SyncTerrainCarver()
@@ -943,6 +1209,11 @@ namespace Platformer
         {
             if (_groupA != null) _groupA.StopOpenAnimation();
             if (_groupB != null) _groupB.StopOpenAnimation();
+        }
+
+        internal void RequestCaptureRefresh()
+        {
+            _forceCapture = true;
         }
 
         /// <summary>强制两扇门的捕获相机各拍一次，然后重新做半屏裁剪成像。</summary>
@@ -1090,6 +1361,13 @@ namespace Platformer
             float normalComponent = Vector2.Dot(vector, source.Opening);
             float tangentComponent = Vector2.Dot(vector, source.Tangent);
             return partner.Opening * -normalComponent + partner.Tangent * tangentComponent;
+        }
+
+        internal CaptureDisplayGroup GetGroup(CaptureGroupSide side)
+        {
+            if (side == CaptureGroupSide.A) return _groupA;
+            if (side == CaptureGroupSide.B) return _groupB;
+            return null;
         }
 
         void CacheGroups()

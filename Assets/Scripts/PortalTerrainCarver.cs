@@ -27,20 +27,26 @@ namespace Platformer
     public class PortalTerrainCarver : MonoBehaviour
     {
         [Header("地形引用（留空则自动查找）")]
+        [InspectorName("地形瓦片地图")]
         [Tooltip("关卡地形 Tilemap；一般不需要手动指定")]
         public Tilemap terrain;
+        [InspectorName("地形瓦片碰撞体")]
         [Tooltip("地形上的 TilemapCollider2D")]
         public TilemapCollider2D terrainCollider;
+        [InspectorName("地形合并碰撞体")]
         [Tooltip("地形上的 CompositeCollider2D")]
         public CompositeCollider2D composite;
 
         [Header("开洞矩形")]
+        [InspectorName("开洞纵深")]
         [Tooltip("沿门朝向反方向的长度（世界单位）")]
         [Min(0.01f)] public float carveWidth = 0.5f;
 
+        [InspectorName("开洞前向扩展")]
         [Tooltip("为了让玩家身体能贴到门面，额外向门面方向扩展的长度；0 = 严格从门中轴开始")]
         [Min(0f)] public float carveFrontMargin = 0.1f;
 
+        [InspectorName("开洞顶部边距")]
         [Tooltip("开洞顶边向下缩进的距离，保留一条地形碰撞支撑玩家；0 = 与门洞顶边齐平")]
         [Min(0f)] public float carveTopMargin = 0.12f;
 
@@ -63,18 +69,27 @@ namespace Platformer
 
         sealed class PortalCarveState
         {
+            [InspectorName("补墙碰撞对象")]
             public GameObject backfillObject;
+            [InspectorName("补墙碰撞体")]
             public BoxCollider2D backfill;
+            [InspectorName("玩家根节点")]
             public Transform player;
+            [InspectorName("玩家身体碰撞体")]
             public Collider2D playerBody;
         }
 
         /// <summary>一个格子的原始碰撞信息，用于恢复。</summary>
         sealed class CarvedCell
         {
+            [InspectorName("原始瓦片碰撞类型")]
             public Tile.ColliderType originalColliderType;
+            [InspectorName("残余碰撞对象")]
             public GameObject residualCollider;
+            [InspectorName("残余多边形碰撞体")]
             public PolygonCollider2D residualPolygon;
+            [InspectorName("实际裁剪来源（A/B 位掩码）")]
+            public int carveSides;
         }
 
         /// <summary>
@@ -84,13 +99,21 @@ namespace Platformer
         /// </summary>
         struct CarveRect
         {
+            [InspectorName("对应传送门")]
             public CaptureDisplayGroup portal;
+            [InspectorName("开洞矩形起点")]
             public Vector2 origin;
+            [InspectorName("开洞纵深轴")]
             public Vector2 axis;
+            [InspectorName("开洞垂直轴")]
             public Vector2 perp;
+            [InspectorName("前向扩展距离")]
             public float frontMargin;
+            [InspectorName("开洞长度")]
             public float length;
+            [InspectorName("开洞高度")]
             public float height;
+            [InspectorName("顶部边距")]
             public float topMargin;
 
             public Vector2 ToLocal(Vector2 world)
@@ -159,6 +182,33 @@ namespace Platformer
         public void RefreshNow()
         {
             Refresh();
+        }
+
+        public bool IsCellCarvedByOtherPortal(
+            Tilemap map, Vector3Int cell, CaptureGroupSide side)
+        {
+            if (map != terrain || !_carved.TryGetValue(cell, out CarvedCell entry)) return false;
+            CaptureGroupSide other = side == CaptureGroupSide.A
+                ? CaptureGroupSide.B : CaptureGroupSide.A;
+            return (entry.carveSides & (1 << (int)other)) != 0;
+        }
+
+        internal int GetPortalColliderSides(Collider2D collider)
+        {
+            if (collider == null) return 0;
+
+            int sides = 0;
+            foreach (var pair in _openPortals)
+            {
+                if (pair.Key != null && pair.Value.backfill == collider)
+                    sides |= 1 << (int)pair.Key.side;
+            }
+            foreach (var pair in _carved)
+            {
+                if (pair.Value.residualPolygon == collider)
+                    sides |= pair.Value.carveSides;
+            }
+            return sides;
         }
 
         void Refresh()
@@ -434,10 +484,27 @@ namespace Platformer
                 }
 
                 float originalArea = 0f;
+                foreach (Vector2[] shape in worldShapes)
+                    originalArea += Mathf.Abs(SignedArea(shape));
+
+                // 每个门洞分别与原始形状比较，保证重叠裁剪也能记录完整的 A/B 来源。
+                int carveSides = 0;
+                foreach (CarveRect rect in rects)
+                {
+                    var singleCarve = new List<Vector2[]>();
+                    foreach (Vector2[] shape in worldShapes)
+                        SubtractRect(shape, rect, singleCarve);
+
+                    float singleArea = 0f;
+                    foreach (Vector2[] shape in singleCarve)
+                        singleArea += Mathf.Abs(SignedArea(shape));
+                    if (originalArea - singleArea > 0.0001f)
+                        carveSides |= 1 << (int)rect.portal.side;
+                }
+
                 var remaining = new List<Vector2[]>();
                 foreach (Vector2[] shape in worldShapes)
                 {
-                    originalArea += Mathf.Abs(SignedArea(shape));
                     var pieces = new List<Vector2[]> { shape };
                     foreach (CarveRect rect in rects)
                     {
@@ -466,6 +533,7 @@ namespace Platformer
                     entry = new CarvedCell { originalColliderType = originalType };
                     _carved.Add(cell, entry);
                 }
+                entry.carveSides = carveSides;
 
                 if (terrain.GetColliderType(cell) != Tile.ColliderType.None)
                 {
