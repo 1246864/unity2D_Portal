@@ -166,7 +166,7 @@ Portal Pair                 PortalPair，world (3,3)
 | Player | 7 | 玩家 |
 | Snapshot | 8 | 门薄碰撞箱、Portal View |
 
-传送门薄碰撞箱放在 Snapshot(8)；玩家身体胶囊 `excludeLayers` 排除 8，只让中心点参与门碰撞。
+传送门薄碰撞箱放在 Snapshot(8)；双门通过 `excludeLayers` 将玩家层加入黑名单，玩家身体同时排除第 8 层。玩家与门不做物理解算，穿门统一由 `PortalPair.FixedUpdate` 扫掠检测。
 
 ---
 
@@ -176,7 +176,7 @@ Portal Pair                 PortalPair，world (3,3)
 
 | 组件 | 挂载位置 | 职责 |
 |---|---|---|
-| `PortalPair` | `Portal Pair` | 玩家引用、门薄碰撞箱、碰撞转发、传送、冷却、相机相对映射、地形开洞接入、画面尺寸配置与下发 |
+| `PortalPair` | `Portal Pair` | 玩家引用、门薄碰撞箱、FixedUpdate 扫掠传送、出口门独立冷却、相机相对映射、地形开洞接入、画面尺寸配置与下发 |
 | `CaptureDisplayGroup` | `Portal A/B` | 配对/交叉连线、自动查找 View 结构、遮罩、半屏裁剪、颜色/可见性、静态光带驱动、碰撞转发 |
 | `RegionSnapshotCamera` | `Portal Capture` | 相机 → RenderTexture → Texture2D → Sprite |
 | `PortalTerrainCarver` | `Portal Pair`（运行时补） | 按门洞矩形切割 Tilemap 碰撞并恢复 |
@@ -331,7 +331,7 @@ outVelocity  = partner.OpeningDirection * (-normalSpeed)
 
 其他行为：
 
-- 冷却 0.25 秒，一对门共享；
+- 默认冷却 0.25 秒，只限制本次出口门；入口门仍可再次进入，冷却期间从另一门成功进入会取消剩余冷却且不重新计时；
 - 传送前 `StopAllOpenAnimations()`，再让发起门 `PlayOpenAnimation()`；
 - 传送后本帧强制双门 `CaptureNow()` + `ApplyHalfCrop()`；
 - 相机相对矩阵由 `PortalPair` 记录，`CameraFollow2D.TeleportRelative()` 延迟到 LateUpdate 应用。
@@ -457,7 +457,7 @@ Start
   PortalTerrainCarver.LateUpdate：门移动/旋转时重切开洞
 ```
 
-物理步中：玩家中心点撞门 → `CaptureDisplayGroup.OnCollisionEnter/Stay` → `PortalPair.OnGateHit` → 停止所有开门动画 → 发起门重播 → `Teleport`。
+物理步中：`PortalPair.FixedUpdate` 扫掠玩家位移与门检测区域 → 选择最早命中的非冷却入口门 → 停止所有开门动画 → 发起门重播 → `TeleportAt`。
 
 ---
 

@@ -11,8 +11,8 @@ namespace Platformer
     /// <summary>
     /// 控制一对传送门。挂在包含 Portal A 与 Portal B 的 "Portal Pair" 父节点上。
     ///
-    /// 传送业务统一在这里管理：门的薄碰撞箱、碰撞触发、位移/速度/相机、冷却，
-    /// 以及传送后的双门成像刷新。CaptureDisplayGroup 只负责画面显示与把碰撞转发过来。
+    /// 传送业务统一在这里管理：门的薄碰撞箱、FixedUpdate 扫掠、位移/速度/相机、独立冷却，
+    /// 以及传送后的双门成像刷新。玩家与门通过层黑名单隔离，不依赖实体碰撞回调触发传送。
     /// </summary>
     [DefaultExecutionOrder(-100)]
     public class PortalPair : MonoBehaviour
@@ -1419,6 +1419,7 @@ namespace Platformer
             if (gate == null)
                 gate = group.gameObject.AddComponent<BoxCollider2D>();
 
+            // 保留实体碰撞箱供非玩家层粒子碰撞；玩家层会在 IgnorePlayerBodyCollision 中加入黑名单。
             gate.isTrigger = false;
             gate.offset = new Vector2(-group.FacingSign * gateContactOffset, 0f);
             gate.size = new Vector2(gateThickness, group.PortalHeight);
@@ -1461,7 +1462,7 @@ namespace Platformer
         }
 
         /// <summary>
-        /// 身体碰撞体不参与和碰撞箱的碰撞，只让玩家中心的碰撞点去撞。
+        /// 玩家身体和中心点都通过层黑名单排除门碰撞，传送只由 FixedUpdate 扫掠触发。
         /// 用层过滤而不是 Physics2D.IgnoreCollision：后者在碰撞箱被禁用/重新启用后会被重置，
         /// 重新开门时玩家会把薄碰撞箱当成墙。
         /// </summary>
@@ -1469,6 +1470,12 @@ namespace Platformer
         {
             RestorePlayerBodyCollision();
             if (player == null) return;
+
+            // 双门把玩家层加入碰撞黑名单，玩家只通过 FixedUpdate 扫掠触发传送，
+            // 不再与门做物理解算；粒子等其他层仍能正常撞上门。
+            int playerLayerMask = 1 << player.gameObject.layer;
+            if (_gateA != null) _gateA.excludeLayers |= playerLayerMask;
+            if (_gateB != null) _gateB.excludeLayers |= playerLayerMask;
 
             var body = player.GetComponent<Collider2D>();
             if (body == null) return;

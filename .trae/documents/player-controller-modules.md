@@ -22,7 +22,7 @@
 | `PlayerController2D` 外层协调器 | `Assets/Scripts/PlayerController2D.cs` | 配置与输入、共享计时、地墙探测、身体空间查询、跳跃仲裁、动作系统交接、高速接触缓存、传送/重生、显示旋转和公开状态 |
 | `PlayerActionSystem` | 同文件内的私有嵌套类 | 地面直接移动、低台阶安全爬升、斜坡速度、玩家墙面横向控制和普通墙滑 |
 | `PhysicsActionSystem` | 同文件内的私有嵌套类 | 空中惯性与可配置 X 衰减、跳跃弧线、上升倒角安全纠偏、空中权限、高速撞墙 X 缓存期运动及墙滑松键 Y 淡出 |
-| `PortalPair` | `Assets/Scripts/PortalPair.cs` | 门碰撞/扫掠、出口位置和速度映射、出口安全间距、相机协同、冷却与画面刷新 |
+| `PortalPair` | `Assets/Scripts/PortalPair.cs` | FixedUpdate 门扫掠、出口位置和速度映射、出口安全间距、相机协同、出口门独立冷却与画面刷新 |
 | `PlayerController2DEditor` | `Assets/Editor/PlayerController2DEditor.cs` | 用中文字段名和中文 Tooltip 展示序列化参数 |
 | `Player.prefab` | `Assets/Prefabs/Player.prefab` | 提供刚体、身体碰撞体、精灵及控制器默认序列化值 |
 
@@ -56,7 +56,7 @@
 4. 强制刚体使用 `CollisionDetectionMode2D.Continuous`。
 5. 在玩家中心创建非 Trigger 的 `CircleCollider2D`，名为 `Center Point`，半径取 `centerPointRadius`。
 
-显示旋转只作用于 `visualRoot`；物理根节点、刚体和身体碰撞体不随传送门旋转。`Center Point` 专用于薄门碰撞，身体碰撞体的门层过滤由 `PortalPair` 管理。
+显示旋转只作用于 `visualRoot`；物理根节点、刚体和身体碰撞体不随传送门旋转。`Center Point` 提供门扫掠半径和出口安全间距参数；双门通过 `excludeLayers` 将玩家层加入黑名单，身体碰撞体同时排除门层。
 
 唯一身体 Polygon 保持 `0.72 × 1.5` Bounds：底边局部 Y 为 `-0.75`，两侧竖直，头顶使用半径 `0.36`、圆心局部 Y 为 `0.39` 的 16 段半圆弧。`ConfigureDefaultBody` 统一供 Prefab 构建入口和测试夹具生成路径；Awake 不重建路径或覆盖材质。
 
@@ -256,7 +256,9 @@ nextY   = Lerp(currentY, CalculateWallSlideVerticalVelocity(currentY, savedCap, 
 
 ### 9.1 门入口与出口职责
 
-`PortalPair` 通过中心点碰撞回调或 FixedUpdate 扫掠确认命中，再以 `controller.VelocityBeforePhysics` 作为进门速度。速度映射遵循：开口法线分量取反、门切线分量保留；移动/旋转门还会先扣除入口门接触点速度，再叠加出口门点速度。
+`PortalPair` 通过 FixedUpdate 扫掠确认命中，再以 `controller.VelocityBeforePhysics` 作为进门速度。双门通过 `excludeLayers` 将玩家层加入黑名单，玩家与门不做物理解算，因此门碰撞不会先于传送清除入口速度。速度映射遵循：开口法线分量取反、门切线分量保留；移动/旋转门还会先扣除入口门接触点速度，再叠加出口门点速度。
+
+冷却只限制本次出口门，入口门仍可再次进入。若出口门仍在冷却，本次从另一门成功进入会取消其剩余冷却，且不重新计时；A/B 规则对称。
 
 位置映射后，必须保证玩家中心碰撞点处于出口薄碰撞箱之外。沿出口 `Opening` 的最小法向间距为：
 
@@ -267,7 +269,7 @@ safeExitOffset = -gateContactOffset
                + exitMargin
 ```
 
-若映射结果的法向偏移小于该值，`PortalPair` 沿出口开口方向补足距离。这里包含门碰撞箱后移量、半厚度、中心点半径和额外安全边距；目的是避免冷却期间中心点继续撞门并被碰撞解算清零整份速度。`exitMargin` 脚本默认 0.03，过大会让出口明显外移。
+若映射结果的法向偏移小于该值，`PortalPair` 沿出口开口方向补足距离。这里包含门碰撞箱后移量、半厚度、中心点半径和额外安全边距；目的是让出口起点离开门检测区域，避免扫掠在出口附近重复命中。`exitMargin` 脚本默认 0.03，过大会让出口明显外移。
 
 ### 9.2 传送调用顺序与速度写回
 
@@ -365,7 +367,7 @@ Prefab 未单独序列化的字段使用脚本默认值，包括：`invertHorizo
 5. **区分 24、4 和 100 的用途。** `inputSpeedLimit=24` 管 X 输入与高速接触；`wallSlideStartSpeed=4` 管墙滑初值和缓存期制动启动；Prefab 的 `maxFallSpeed=100` 管 Physics 最大下落速度和普通墙滑最终 Y cap。
 6. **共享墙滑公式只能有一份。** 修改 Y 修正时同步考虑 Player 墙滑与 Physics 淡出；淡出必须在 Player 状态被 `Exit()` 清理前捕获。
 7. **传送恢复墙监测不能回归。** Physics `OnTeleport()` 必须取消旧暂停；同时门传送不能意外重置空中权限或动作系统。
-8. **保持门层双重隔离。** 地墙探测使用 `groundMask & ~portalContactMask`；`PortalPair` 让身体碰撞体排除第 8 层，只让 Center Point 撞门。修改层配置时两边必须一致。
+8. **保持门层双重隔离。** 地墙探测使用 `groundMask & ~portalContactMask`；双门通过 `excludeLayers` 黑名单排除玩家层，玩家身体同时排除第 8 层。传送只能由 FixedUpdate 扫掠触发，不能恢复中心点与门的实体碰撞。
 9. **注意创建期参数。** `centerPointRadius` 在 `Awake` 创建圆形碰撞点时读取；运行时仅改字段不会自动重建已有碰撞点。
 10. **配置改动要同步四处。** 字段及范围特性、Editor 中文说明、需要固化默认值的 Prefab、这两份文档；不要新增与旧语义相同的影子参数。
 11. **显示与物理分离。** 传送旋转和回正只改 `visualRoot`，不要旋转带 Rigidbody2D/PolygonCollider2D 的根节点。

@@ -245,16 +245,18 @@ LateUpdate
   PortalTerrainCarver：门移动/旋转时重新开洞
 ```
 
-物理回调：
+固定物理步扫掠：
 
 ```text
-Center Point 撞门
-  → CaptureDisplayGroup.OnCollisionEnter/Stay
-  → PortalPair.OnGateHit
+PortalPair.FixedUpdate
+  → 扫掠玩家位移与双门检测区域
+  → 选择最早命中的非冷却入口门
   → StopAllOpenAnimations
   → source.PlayOpenAnimation
-  → Teleport
+  → TeleportAt
 ```
+
+双门通过 `excludeLayers` 将玩家层加入黑名单，玩家身体同时排除门层；玩家不与门做物理解算。冷却只限制本次出口门，冷却期间从另一门成功进入会取消剩余冷却。
 
 ---
 

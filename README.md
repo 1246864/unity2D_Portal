@@ -33,7 +33,7 @@
   - A 位于 world `(5.78, 2.04)`，未旋转，朝左；
   - B 位于 world `(10.68, 3.68)`，**旋转 45°**，朝右；
   - 门洞高度 4（`maskTopOffset=2` / `maskBottomOffset=-2`），开门动画 0.6 秒；
-  - 门内薄碰撞箱、中心碰撞点、冷却、速度坐标变换；
+  - 门内薄碰撞箱、FixedUpdate 扫掠检测、出口门独立冷却、速度坐标变换；
   - 玩家出传送门后只旋转显示节点，胶囊保持竖直，并按参数回正；
   - 捕获矩形支持两种模式，统一在 **`Portal Pair` 的 `PortalPair` Inspector** 中配置，由它下发给 A/B 两个捕获相机：
     - `useDynamicSize = false`（默认）：固定 `captureWidth × captureHeight`，默认 **50×50**（当前场景静态备用值 50×35）；

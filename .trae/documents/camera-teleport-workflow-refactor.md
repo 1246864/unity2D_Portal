@@ -137,8 +137,8 @@ Q1 = R1 + q = -90° + 45° = -45°
 |---|---|---|---|---|
 | N0 `PlayerControlManager.Update` 读取 A/D、跳跃并提交设备输入 | 尚未传送，保持 `W0/R0` | `C0/Q0` | `V0`；`r0/h0/a0` | `K0` |
 | N1 `PlayerController2D.FixedUpdate` 移动并记录 `VelocityBeforePhysics` | 物理速度更新，显示位姿仍未做出口映射 | `C0/Q0` | 不变 | `K0` |
-| N2 `CaptureDisplayGroup.OnCollisionEnter2D/OnCollisionStay2D` → `PortalPair.OnGateHit` | 校验中心碰撞点、搭档门和冷却 | `C0/Q0` | 不变 | `K0` |
-| N3 `PortalPair.Teleport` 在移动玩家前记录 `T=Inverse(W0)*C0` | 仍是 `W0/R0` | `C0/Q0`，只读取不写入 | 不变 | `K0` |
+| N2 `PortalPair.FixedUpdate` → `TrySweepingPortals` | 选择最早命中的非冷却入口门并校验搭档门 | `C0/Q0` | 不变 | `K0` |
+| N3 `PortalPair.TeleportAt` 在移动玩家前记录 `T=Inverse(W0)*C0` | 仍是 `W0/R0` | `C0/Q0`，只读取不写入 | 不变 | `K0` |
 | N4 计算出口位置、切线偏移、`exitAngle` 和出口速度；调用 `TeleportWithPortalRotation` | 物理根节点到出口，`VisualRoot` 变为 `W1/R1`，刚体速度按门规则恢复 | 仍是 `C0/Q0`，此时尚未消费请求 | 仍是 `V0`；视口不变 | 仍是 `K0` |
 | N5 登记一次性相机请求；同向门调用 `ApplySameFacingPortalTeleport` | 玩家已完成出口位姿；请求包含 `W1对应对象、T、sameFacing` | Transform 暂不变；投影开关和精灵按分支处理 | 仍是 `V0`；`r0/h0/a0` 不变 | 同向且跟随时立即变为 `K1`；其他情况保持 `K0` |
 | N6 激活 `CameraBehavior2D.LateUpdate` 消费请求，调用 `OnTeleported`，本帧跳过 `Tick` | 玩家不变 | 一次性写入 `C1/Q1`，同步 `_cameraAngle` 并变换动量 | 变为 `V1`；`r0/h0/a0` 仍不变 | 保持 N5 的 `K1/K0` |

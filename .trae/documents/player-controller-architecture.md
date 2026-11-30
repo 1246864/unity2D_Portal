@@ -72,7 +72,7 @@ Unity / PlayerControlManager / 自动化测试
 | 松键淡出剩余时间、冻结 cap、墙方向 | 外层 | Physics `ApplyWallSlideFade` |
 | 跳跃相位、空中时间、可变推进方向 | PhysicsActionSystem | 外层探测、门传送、公开状态查询 |
 | 当前动作系统 | 外层 `_activeActions` | 所有运动写入仲裁 |
-| 门碰撞、扫掠、速度坐标映射 | PortalPair | 调用玩家门传送 API，不直接选择动作系统 |
+| 门扫掠、速度坐标映射 | PortalPair | 调用玩家门传送 API，不直接选择动作系统 |
 
 这套所有权避免把接触状态、空中权限或动量缓存复制到两个系统各自维护。
 
@@ -141,7 +141,7 @@ FixedUpdate
 
 - **跳跃优先于接触交接**，避免本步先切系统再处理起跳。
 - 地面交接优先于墙缓存；地面状态会清掉墙缓存和淡出。
-- `VelocityBeforePhysics` 在 Tick 和重生检查后记录，供随后的碰撞/扫掠传送以及下一固定步的撞墙前 X 锁存使用。
+- `VelocityBeforePhysics` 在 Tick 和重生检查后记录，供 FixedUpdate 扫掠传送以及下一固定步的撞墙前 X 锁存使用。
 - 高速落地保留期间，Physics Tick 的接地分支按 `physicsHorizontalDeceleration` 只衰减 X，保留 Y，不施力并直接返回。
 
 ## 5. 接触探测与跳跃墙监测
@@ -400,20 +400,17 @@ CompleteJumpRequest 内部
 
 ### 10.1 命中入口
 
-`PortalPair` 使用 `[DefaultExecutionOrder(-100)]`，其 FixedUpdate 先于默认顺序的玩家 FixedUpdate 执行门运动采样和扫掠。传送有两条真实入口：
+`PortalPair` 使用 `[DefaultExecutionOrder(-100)]`，其 FixedUpdate 先于默认顺序的玩家 FixedUpdate 执行门运动采样和扫掠。双门通过 `excludeLayers` 将玩家层加入黑名单，玩家与门不做物理解算，传送统一由扫掠触发：
 
 ```text
-入口 A：CaptureDisplayGroup 碰撞转发
-       -> PortalPair.OnGateHit(source, collision)
-       -> 只接受 collision.collider == controller.CenterPoint
-       -> Teleport(source, partner)
-
-入口 B：PortalPair.FixedUpdate
+PortalPair.FixedUpdate
        -> SampleMotion / SyncGateBody
        -> TrySweepingPortals(previousPlayer, currentPlayer)
-       -> 选择最早命中门
+       -> 选择最早命中的非冷却入口门
        -> TeleportAt(..., controller.VelocityBeforePhysics)
 ```
+
+冷却只限制本次出口门，入口门仍可再次进入；若出口门仍在冷却，本次从另一门成功进入会取消其剩余冷却且不重新计时。
 
 `PositionRevision` 在显式位置跳变时递增。`PortalPair` 观察到版本变化后只重建基线，不把瞬移前后位置连成扫掠走廊。
 
@@ -456,14 +453,14 @@ PortalPair.TeleportAt
 │    ├─ _rb.velocity = exitVelocity
 │    └─ VelocityBeforePhysics = exitVelocity
 │
-├─ 8. 总控传送相机；设置共享冷却和玩家扫掠基线
+├─ 8. 总控传送相机；设置出口门冷却和玩家扫掠基线
 ├─ 9. 标记当帧刷新双门捕获，同向门执行一次性精灵/投影协同
 └─ 10. 立即重算双门透明度
 ```
 
 **门传送不选择动作系统、不调用 Enter、不重置空中权限。** `SetPortalExitVelocity` 也不能扩展成隐式交接入口，否则会破坏已经耗尽的空中权限和出口动量连续性。
 
-身体碰撞体由 `PortalPair.IgnorePlayerBodyCollision()` 排除第 8 层；门碰撞只由 Center Point 命中。玩家外层同时又用 `portalContactMask` 排除门层，形成“物理碰撞过滤 + 控制接触过滤”两道边界。
+双门由 `PortalPair.IgnorePlayerBodyCollision()` 通过 `excludeLayers` 将玩家层加入黑名单，玩家身体同时排除第 8 层；Center Point 不再与门发生实体碰撞。玩家外层又用 `portalContactMask` 排除门层，形成“物理碰撞过滤 + 控制接触过滤”两道边界。
 
 ## 11. 接口分层索引
 
@@ -525,7 +522,7 @@ PhysicsActionSystem
 7. 普通墙滑与松键淡出继续共享同一个 Y 公式；淡出只限同墙中性松键且不插值 X。
 8. 跳跃上升暂停墙监测，Physics `OnTeleport` 必须立即取消暂停；门传送仍不得重置空中权限。
 9. PortalPair 先 `TeleportWithPortalRotation`，后按 `preserveVelocity` 调 `SetPortalExitVelocity`；出口安全间距公式中的四项不能遗漏。
-10. 保持 `portalContactMask` 和 Center Point/身体碰撞体层过滤，避免门被当成地墙或出口重复碰撞消掉速度。
+10. 保持 `portalContactMask`、双门玩家层黑名单和身体碰撞体层过滤；玩家穿门只走 FixedUpdate 扫掠，不能恢复中心点与门的实体碰撞。
 11. 低台阶和头顶纠偏只能留在各自动作系统 Tick 内，并先检查头顶路径与完整目标身体；不得改成无空间检测的位置吸附或传送。
 12. 根节点只保留一个身体 Polygon；传送门只旋转 `visualRoot`，不能旋转根节点、刚体或碰撞路径。
 
