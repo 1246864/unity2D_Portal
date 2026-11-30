@@ -34,7 +34,7 @@ namespace Platformer
 
         [Header("传送")]
         [InspectorName("传送冷却时间")]
-        [Tooltip("传送冷却（秒），一对门共享，避免连续帧反复触发")]
+        [Tooltip("传送冷却（秒），仅限制本次出口门；冷却期间从另一门进入会取消剩余冷却")]
         [Min(0f)] public float teleportCooldown = 0.25f;
 
         [InspectorName("传送后保留速度")]
@@ -162,6 +162,7 @@ namespace Platformer
         PortalTerrainCarver _terrainCarver;
 
         float _cooldown;
+        CaptureDisplayGroup _cooldownEntry;
         bool _forceCapture;
         bool _wasLinked;
         Transform _lastPlayer;
@@ -258,8 +259,13 @@ namespace Platformer
             ? player.position + Vector3.up * playerEyeOffset
             : Vector3.zero;
 
-        /// <summary>当前是否处于传送冷却中。</summary>
+        /// <summary>当前是否有任意一扇门处于传送冷却中。</summary>
         public bool IsTeleportCoolingDown => _cooldown > 0f;
+
+        bool IsPortalCoolingDown(CaptureDisplayGroup portal)
+        {
+            return _cooldown > 0f && portal != _cooldownEntry;
+        }
 
         /// <summary>A/B 两扇门均存在且处于激活状态时，传送门对才算已连接。</summary>
         public bool IsLinked => IsPortalActive(_groupA) && IsPortalActive(_groupB);
@@ -368,11 +374,8 @@ namespace Platformer
                 return;
             }
 
-            if (_cooldown <= 0f)
-            {
-                TrySweepingPortals(
-                    controller, _previousPlayerPosition, currentPlayerPosition);
-            }
+            TrySweepingPortals(
+                controller, _previousPlayerPosition, currentPlayerPosition);
 
             // 如果刚才发生传送，这里记录的是出口位置与新版本号。
             _previousPlayerPosition = rb.position;
@@ -524,6 +527,7 @@ namespace Platformer
             ref float earliest)
         {
             if (motion == null || !IsPortalActive(motion.Group) || !motion.HasPrevious) return;
+            if (IsPortalCoolingDown(motion.Group)) return;
 
             if (TryGateCrossing(
                     motion, previousPlayer, currentPlayer, radius,
@@ -699,7 +703,10 @@ namespace Platformer
             }
 
             if (_cooldown > 0f)
-                _cooldown -= Time.deltaTime;
+            {
+                _cooldown = Mathf.Max(0f, _cooldown - Time.deltaTime);
+                if (_cooldown <= 0f) _cooldownEntry = null;
+            }
 
             // 画面尺寸由 PortalPair 统一管理；运行时改 Inspector 也会立即下发。
             PushViewSettingsToGroups();
@@ -1180,7 +1187,7 @@ namespace Platformer
         /// </summary>
         public void OnGateHit(CaptureDisplayGroup source, Collision2D collision)
         {
-            if (!isActiveAndEnabled || !IsPortalActive(source) || _cooldown > 0f) return;
+            if (!isActiveAndEnabled || !IsPortalActive(source) || IsPortalCoolingDown(source)) return;
             if (player == null) return;
 
             var controller = player.GetComponent<PlayerController2D>();
@@ -1337,8 +1344,18 @@ namespace Platformer
             if (controlledCamera != null)
                 control.TeleportRelative(playerVisual, cameraRelative, sameFacing);
 
-            // 一对门共享一个冷却，避免刚落地就被另一扇门立刻传回去。
-            _cooldown = teleportCooldown;
+            // 冷却只限制本次出口门，入口门仍可再次进入。
+            // 若出口门仍在冷却，本次从另一门进入会取消剩余冷却，不重新计时。
+            if (_cooldown > 0f && _cooldownEntry == source)
+            {
+                _cooldown = 0f;
+                _cooldownEntry = null;
+            }
+            else
+            {
+                _cooldown = Mathf.Max(0f, teleportCooldown);
+                _cooldownEntry = _cooldown > 0f ? source : null;
+            }
             _previousPlayerPosition = rb != null ? rb.position : (Vector2)target;
             _observedPlayerRevision = controller.PositionRevision;
             _hasPlayerBaseline = true;
