@@ -1,6 +1,7 @@
 ---
 name: unity2d-portal-architecture
 description: unity2D_Portal 当前架构的总入口，帮助 AI 按任务定位模块、源码、算法和硬约束。
+version: 4cb6c0e9ae712d21e7219577b825b232e75a9179
 when_to_use: 第一次阅读项目、准备修改功能或需要确认当前代码基线时使用。
 source: main @ 71bdb0e
 ---
