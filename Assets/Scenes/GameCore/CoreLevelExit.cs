@@ -31,5 +31,19 @@ namespace GameCore
             _consumed = true;
             Reached?.Invoke(this);
         }
+
+        void OnDrawGizmos()
+        {
+            var box = GetComponent<BoxCollider2D>();
+            if (box == null) return;
+
+            Matrix4x4 previousMatrix = Gizmos.matrix;
+            Gizmos.matrix = transform.localToWorldMatrix;
+            Gizmos.color = new Color(0.2f, 0.95f, 0.55f, 0.14f);
+            Gizmos.DrawCube(box.offset, box.size);
+            Gizmos.color = new Color(0.2f, 0.95f, 0.55f, 0.95f);
+            Gizmos.DrawWireCube(box.offset, box.size);
+            Gizmos.matrix = previousMatrix;
+        }
     }
 }

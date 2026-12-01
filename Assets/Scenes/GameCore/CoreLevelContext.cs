@@ -23,5 +23,16 @@ namespace GameCore
         public Transform SpawnPoint => spawnPoint;
         public Tilemap Terrain => terrain;
         public float FallLimitY => fallLimitY;
+
+        void OnDrawGizmos()
+        {
+            if (spawnPoint == null) return;
+
+            Vector3 position = spawnPoint.position;
+            Gizmos.color = new Color(0.15f, 0.85f, 1f, 0.95f);
+            Gizmos.DrawWireSphere(position, 0.32f);
+            Gizmos.DrawSphere(position, 0.07f);
+            Gizmos.DrawLine(position + Vector3.down * 0.45f, position + Vector3.up * 0.65f);
+        }
     }
 }
