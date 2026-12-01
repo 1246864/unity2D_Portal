@@ -166,7 +166,7 @@ namespace Platformer.Tests
         }
 
         [UnityTest]
-        public IEnumerator Carve_Query_Tracks_Overlap_And_Keeps_Other_Portal_Open()
+        public IEnumerator Carve_Query_Tracks_Overlap_And_Restores_All_When_Unlinked()
         {
             PortalPair pair = _rig.Pair;
             var carver = pair.GetComponent<PortalTerrainCarver>();
@@ -194,12 +194,24 @@ namespace Platformer.Tests
             yield return new WaitForFixedUpdate();
             yield return null;
 
-            Assert.IsTrue(carver.IsCellCarvedByOtherPortal(
-                terrain, carvedCell, CaptureGroupSide.B),
-                "B 关闭后，另一扇 A 门的裁剪仍应保留。");
+            Assert.AreEqual(0, carver.CarvedCellCount,
+                "B 关闭后只剩单门，A 的门洞也必须恢复，不能继续改变关卡碰撞。");
             Assert.IsFalse(carver.IsCellCarvedByOtherPortal(
-                terrain, carvedCell, CaptureGroupSide.A),
-                "B 关闭后，该格不应再带有 B 的裁剪来源。");
+                terrain, carvedCell, CaptureGroupSide.B));
+            Assert.IsFalse(carver.IsCellCarvedByOtherPortal(
+                terrain, carvedCell, CaptureGroupSide.A));
+            Vector2 inside = (Vector2)_rig.A.transform.position + _rig.A.BackDirection * 0.2f;
+            Assert.IsNotNull(Physics2D.OverlapPoint(inside, _groundMask),
+                "单门未连接时，原门洞内部应恢复实心碰撞。");
+
+            _rig.B.gameObject.SetActive(true);
+            yield return new WaitForFixedUpdate();
+            yield return null;
+
+            Assert.IsTrue(pair.IsLinked);
+            Assert.GreaterOrEqual(carver.CarvedCellCount, 1,
+                "双门重新连接后应再次开洞。");
+            Assert.IsNull(Physics2D.OverlapPoint(inside, _groundMask));
         }
 
         [UnityTest]

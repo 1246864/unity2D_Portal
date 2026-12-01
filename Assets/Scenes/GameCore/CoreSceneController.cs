@@ -211,6 +211,7 @@ namespace GameCore
             }
 
             player.FreezeForLevelTransition();
+            yield return portalPair.WarmUpPortalViews();
             portalPair.StartLevel(ResolveTerrain(level, context));
             playerControl.ResetForLevel();
             playerControl.ResetPlayerForLevelPreservingCameraOffset(

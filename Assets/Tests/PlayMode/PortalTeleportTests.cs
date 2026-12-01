@@ -41,6 +41,68 @@ namespace Platformer.Tests
             b = _rig.B;
         }
 
+        [UnityTest]
+        public IEnumerator Level_Start_Force_Closes_Both_Portals()
+        {
+            PortalPair pair = _rig.Pair;
+            pair.PrepareForLevelTransition();
+            pair.StartLevel(null);
+
+            Assert.IsFalse(_rig.A.gameObject.activeSelf, "新关卡必须关闭 A 门。");
+            Assert.IsFalse(_rig.B.gameObject.activeSelf, "新关卡必须关闭 B 门。");
+            Assert.IsFalse(pair.IsLinked);
+            Assert.AreEqual(0f, _rig.A.output.sharedMaterial.GetFloat("_ConnectionReveal"), 0.0001f);
+            Assert.AreEqual(0f, _rig.B.output.sharedMaterial.GetFloat("_ConnectionReveal"), 0.0001f);
+            yield return null;
+        }
+
+        [UnityTest]
+        public IEnumerator Single_Portal_Reasserts_Closed_Noise_When_Link_State_Is_Unchanged()
+        {
+            CaptureDisplayGroup a = _rig.A;
+            CaptureDisplayGroup b = _rig.B;
+            a.connectionRevealDuration = 0f;
+            b.gameObject.SetActive(false);
+            yield return null;
+            Assert.IsFalse(_rig.Pair.IsLinked);
+
+            // 模拟切关或外部状态重置后遗留的陈旧捕获显示；连接缓存本身没有再次变化。
+            a.CompleteConnectionReveal();
+            Assert.AreEqual(1f, a.output.sharedMaterial.GetFloat("_ConnectionReveal"), 0.0001f);
+
+            _rig.Pair.NotifyPortalStateChanged();
+            Assert.AreEqual(0f, a.output.sharedMaterial.GetFloat("_ConnectionReveal"), 0.0001f,
+                "单门未连接时必须恢复程序噪音，不能继续显示已经停用的捕获画面。");
+        }
+
+        [UnityTest]
+        public IEnumerator Startup_Warmup_Creates_View_Sprites_Then_Closes_Both_Portals()
+        {
+            PortalTestRig initialRig = PortalTestRig.Create();
+            try
+            {
+                // 在首次 Start 前清空，模拟正式 Prefab 尚未创建任何捕获资源的状态。
+                initialRig.A.output.sprite = null;
+                initialRig.B.output.sprite = null;
+                Vector3 positionA = initialRig.A.transform.position;
+                Vector3 positionB = initialRig.B.transform.position;
+
+                yield return initialRig.Pair.WarmUpPortalViews();
+
+                Assert.IsNotNull(initialRig.A.output.sprite, "预热应创建 A 的输出 Sprite。");
+                Assert.IsNotNull(initialRig.B.output.sprite, "预热应创建 B 的输出 Sprite。");
+                Assert.IsFalse(initialRig.A.gameObject.activeSelf, "预热后 A 必须关闭。");
+                Assert.IsFalse(initialRig.B.gameObject.activeSelf, "预热后 B 必须关闭。");
+                Assert.AreEqual(positionA, initialRig.A.transform.position);
+                Assert.AreEqual(positionB, initialRig.B.transform.position);
+                Assert.IsFalse(initialRig.Pair.IsLinked);
+            }
+            finally
+            {
+                initialRig.Destroy();
+            }
+        }
+
         static BoxCollider2D CreatePlacementSurface(
             Transform parent, string name, Vector2 position, Vector2 size, float angle = 0f)
         {

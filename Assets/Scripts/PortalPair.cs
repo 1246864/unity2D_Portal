@@ -2,6 +2,7 @@
 // 模块说明：.trae/documents/player-controller-modules.md
 // 架构说明：.trae/documents/player-controller-architecture.md
 using System;
+using System.Collections;
 using UnityEngine;
 using UnityEngine.Serialization;
 using UnityEngine.Tilemaps;
@@ -178,6 +179,7 @@ namespace Platformer
         int _observedPlayerRevision;
         bool _hasPlayerBaseline;
         bool _levelPlacementLocked;
+        bool _portalViewsWarmed;
         readonly RaycastHit2D[] _placementHits = new RaycastHit2D[16];
         PortalPlacementSystem _placementSystem;
         PortalProjectileSystem _projectileSystem;
@@ -936,6 +938,48 @@ namespace Platformer
             }
         }
 
+        /// <summary>
+        /// 首次启动时在远处激活双门一帧，让捕获组件建立输出 Sprite 和纹理，然后恢复位置并关门。
+        /// 调用方需在本方法结束后执行 StartLevel；预热期间始终锁住传送、捕获和地形开洞。
+        /// </summary>
+        public IEnumerator WarmUpPortalViews()
+        {
+            if (_portalViewsWarmed) yield break;
+            CacheGroups();
+            if (_groupA == null || _groupB == null)
+            {
+                _portalViewsWarmed = true;
+                yield break;
+            }
+
+            _levelPlacementLocked = true;
+            enabled = false;
+            if (_terrainCarver != null) _terrainCarver.enabled = false;
+
+            Vector3 positionA = _groupA.transform.position;
+            Vector3 positionB = _groupB.transform.position;
+            Quaternion rotationA = _groupA.transform.rotation;
+            Quaternion rotationB = _groupB.transform.rotation;
+
+            // 500 米外只用于初始化，不会进入主相机视野，也不会接触关卡地形。
+            _groupA.transform.position = new Vector3(500f, 500f, positionA.z);
+            _groupB.transform.position = new Vector3(510f, 500f, positionB.z);
+            _groupA.SetConnectionClosedImmediate();
+            _groupB.SetConnectionClosedImmediate();
+            _groupA.gameObject.SetActive(true);
+            _groupB.gameObject.SetActive(true);
+            SetCaptureActive(_groupA, false);
+            SetCaptureActive(_groupB, false);
+
+            // 等两个 RegionSnapshotCamera.Start 都执行完；OnDisable 会保留已创建的资源。
+            yield return null;
+
+            ClosePortalsForLevel();
+            _groupA.transform.SetPositionAndRotation(positionA, rotationA);
+            _groupB.transform.SetPositionAndRotation(positionB, rotationB);
+            _portalViewsWarmed = true;
+        }
+
         /// <summary>绑定新地形后以双门关闭、无冷却、无扫掠快照的状态开始关卡。</summary>
         public void StartLevel(Tilemap levelTerrain)
         {
@@ -965,8 +1009,16 @@ namespace Platformer
 
         void ClosePortalsForLevel()
         {
-            if (_groupA != null) _groupA.gameObject.SetActive(false);
-            if (_groupB != null) _groupB.gameObject.SetActive(false);
+            if (_groupA != null)
+            {
+                _groupA.SetConnectionClosedImmediate();
+                _groupA.gameObject.SetActive(false);
+            }
+            if (_groupB != null)
+            {
+                _groupB.SetConnectionClosedImmediate();
+                _groupB.gameObject.SetActive(false);
+            }
             SetGateActive(_gateA, false);
             SetGateActive(_gateB, false);
         }
@@ -1029,15 +1081,36 @@ namespace Platformer
 
         void SyncPortalLinkState()
         {
+            if (_levelPlacementLocked)
+            {
+                SetGateActive(_gateA, false);
+                SetGateActive(_gateB, false);
+                SetCaptureActive(_groupA, false);
+                SetCaptureActive(_groupB, false);
+                return;
+            }
+
             if (_groupA == null && _groupB == null) return;
 
             bool linked = IsLinked;
+            bool linkChanged = linked != _wasLinked;
             SetGateActive(_gateA, linked && IsPortalActive(_groupA));
             SetGateActive(_gateB, linked && IsPortalActive(_groupB));
             SetCaptureActive(_groupA, linked && IsPortalActive(_groupA));
             SetCaptureActive(_groupB, linked && IsPortalActive(_groupB));
 
-            if (linked == _wasLinked) return;
+            // 未连接时每次校正活动门，避免切关重置顺序让单门停留在已关闭的捕获画面。
+            // PlayConnectionClose 自身幂等；已经显示噪音或正在渐回噪音时不会重播。
+            if (!linked)
+            {
+                if (IsPortalActive(_groupA)) _groupA.PlayConnectionClose();
+                else if (linkChanged && _groupA != null) _groupA.SetConnectionClosedImmediate();
+
+                if (IsPortalActive(_groupB)) _groupB.PlayConnectionClose();
+                else if (linkChanged && _groupB != null) _groupB.SetConnectionClosedImmediate();
+            }
+
+            if (!linkChanged) return;
             _wasLinked = linked;
 
             if (linked)
@@ -1046,14 +1119,6 @@ namespace Platformer
                 RefreshCaptures();
                 _groupA.PlayConnectionReveal();
                 _groupB.PlayConnectionReveal();
-            }
-            else
-            {
-                if (IsPortalActive(_groupA)) _groupA.PlayConnectionClose();
-                else if (_groupA != null) _groupA.SetConnectionClosedImmediate();
-
-                if (IsPortalActive(_groupB)) _groupB.PlayConnectionClose();
-                else if (_groupB != null) _groupB.SetConnectionClosedImmediate();
             }
 
             SyncTerrainCarverPortals();
@@ -1155,8 +1220,8 @@ namespace Platformer
         }
 
         /// <summary>
-        /// CaptureDisplayGroup 在 OnEnable/OnDisable 时调用：激活门在关卡地形上
-        /// 按门洞矩形开洞，门停用后恢复。异色门在同色重放期间仍保持自己的门洞。
+        /// CaptureDisplayGroup 在 OnEnable/OnDisable 时调用：只有双门连接才在地形开洞。
+        /// 单门属于未连接状态，只显示程序噪音，不改变关卡碰撞。
         /// </summary>
         public void SetPortalTerrainState(CaptureDisplayGroup group, bool open)
         {
@@ -1165,7 +1230,7 @@ namespace Platformer
 
             EnsureTerrainCarver();
             if (_terrainCarver != null)
-                _terrainCarver.SetPortal(group, open && IsPortalActive(group));
+                _terrainCarver.SetPortal(group, open && IsLinked && IsPortalActive(group));
         }
 
         /// <summary>
@@ -1193,10 +1258,11 @@ namespace Platformer
             _terrainCarver.enabled = canRun;
             if (!canRun) return;
 
+            bool linked = IsLinked;
             if (_groupA != null)
-                _terrainCarver.SetPortal(_groupA, IsPortalActive(_groupA));
+                _terrainCarver.SetPortal(_groupA, linked && IsPortalActive(_groupA));
             if (_groupB != null)
-                _terrainCarver.SetPortal(_groupB, IsPortalActive(_groupB));
+                _terrainCarver.SetPortal(_groupB, linked && IsPortalActive(_groupB));
         }
 
         void SyncTerrainCarverPortals()
@@ -1219,8 +1285,9 @@ namespace Platformer
                 return;
             }
 
-            _terrainCarver.SetPortal(_groupA, IsPortalActive(_groupA));
-            _terrainCarver.SetPortal(_groupB, IsPortalActive(_groupB));
+            bool linked = IsLinked;
+            _terrainCarver.SetPortal(_groupA, linked && IsPortalActive(_groupA));
+            _terrainCarver.SetPortal(_groupB, linked && IsPortalActive(_groupB));
         }
 
         void SyncTerrainCarver()
