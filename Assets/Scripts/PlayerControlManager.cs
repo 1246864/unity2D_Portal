@@ -32,6 +32,7 @@ namespace Platformer
         bool _heldInputInverted;
         bool _heldInputLeft;
         bool _heldInputRight;
+        bool _gameplayInputSuspended;
 
         Vector3 _previousMousePosition;
         bool _hasPreviousMousePosition;
@@ -81,7 +82,7 @@ namespace Platformer
 
         void Update()
         {
-            if (!Application.isPlaying) return;
+            if (!Application.isPlaying || _gameplayInputSuspended) return;
 
             CaptureMouse();
             bool leftHeld = Input.GetKey(KeyCode.A);
@@ -214,6 +215,76 @@ namespace Platformer
             _heldInputInverted = false;
             _heldInputLeft = false;
             _heldInputRight = false;
+        }
+
+        /// <summary>切关时锁住设备输入，并丢弃鼠标、射击和相机镜像状态。</summary>
+        public void PrepareForLevelTransition()
+        {
+            _gameplayInputSuspended = true;
+            enabled = false;
+            ClearTransientInput();
+            base.ResetForLevel();
+            SetPlayerInputInverted(false);
+        }
+
+        /// <summary>新关卡玩家就位后恢复输入；相机位置由总控随后吸附到出生点。</summary>
+        public override void ResetForLevel()
+        {
+            base.ResetForLevel();
+            ClearTransientInput();
+            _inputInverted = mirrorHorizontally;
+            SetPlayerInputInverted(_inputInverted);
+            _gameplayInputSuspended = false;
+            enabled = true;
+        }
+
+        /// <summary>移动玩家，并让相机保持移动前相对玩家的世界坐标偏移。</summary>
+        public void MovePlayerPreservingCameraOffset(Vector3 newPosition)
+        {
+            MovePlayerPreservingCameraOffset(newPosition, false, 0f);
+        }
+
+        /// <summary>按新关卡出生点重置玩家，同时把旧相机偏移无缝迁移到新场景。</summary>
+        public void ResetPlayerForLevelPreservingCameraOffset(Vector3 spawnPosition, float levelFallLimitY)
+        {
+            MovePlayerPreservingCameraOffset(spawnPosition, true, levelFallLimitY);
+        }
+
+        void MovePlayerPreservingCameraOffset(Vector3 newPosition, bool resetForLevel, float levelFallLimitY)
+        {
+            PlayerController2D target = FindPlayer();
+            Camera camera = ControlledCamera;
+            if (target == null || camera == null) return;
+
+            // 必须在移动玩家前记录，Z 也一并保留，避免正交相机被拉回玩家平面。
+            Vector3 cameraOffset = camera.transform.position - target.transform.position;
+            ClearPendingTeleport();
+
+            if (resetForLevel) target.ResetForLevel(newPosition, levelFallLimitY);
+            else target.Teleport(newPosition);
+
+            camera.transform.position = newPosition + cameraOffset;
+            if (ActiveBehavior != null) ActiveBehavior.ResetAfterExternalMove();
+        }
+
+        void ClearTransientInput()
+        {
+            ClearHeldInputInversion();
+            if (_player != null) _player.ClearDeviceInput();
+
+            _hasPreviousMousePosition = false;
+            MousePosition = Vector3.zero;
+            MouseDelta = Vector2.zero;
+            MouseScrollDelta = Vector2.zero;
+            for (int button = 0; button < _mouseHeld.Length; button++)
+            {
+                _mouseHeld[button] = false;
+                _mousePressed[button] = false;
+                _mouseReleased[button] = false;
+            }
+
+            _lastPortalShotTimeA = float.NegativeInfinity;
+            _lastPortalShotTimeB = float.NegativeInfinity;
         }
 
         public void SetMoveInput(float horizontal)

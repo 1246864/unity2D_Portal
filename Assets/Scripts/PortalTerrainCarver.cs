@@ -184,6 +184,29 @@ namespace Platformer
             Refresh();
         }
 
+        /// <summary>显式绑定新关卡地形，不再依赖全场景名称查找。</summary>
+        public void BindLevel(Tilemap levelTerrain)
+        {
+            UnbindLevel();
+            terrain = levelTerrain;
+            if (terrain == null) return;
+
+            terrainCollider = terrain.GetComponent<TilemapCollider2D>();
+            composite = terrain.GetComponent<CompositeCollider2D>();
+            _lastRects.Clear();
+        }
+
+        /// <summary>旧场景卸载前恢复全部地形，并清空可能指向旧场景的对象。</summary>
+        public void UnbindLevel()
+        {
+            RestoreAll();
+            _openPortals.Clear();
+            terrain = null;
+            terrainCollider = null;
+            composite = null;
+            _warnedNoTerrain = false;
+        }
+
         public bool IsCellCarvedByOtherPortal(
             Tilemap map, Vector3Int cell, CaptureGroupSide side)
         {

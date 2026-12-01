@@ -177,6 +177,7 @@ namespace Platformer
         Vector2 _previousPlayerPosition;
         int _observedPlayerRevision;
         bool _hasPlayerBaseline;
+        bool _levelPlacementLocked;
         readonly RaycastHit2D[] _placementHits = new RaycastHit2D[16];
         PortalPlacementSystem _placementSystem;
         PortalProjectileSystem _projectileSystem;
@@ -733,7 +734,7 @@ namespace Platformer
         /// </summary>
         public bool TryPlacePortal(CaptureGroupSide side, Vector2 origin, Vector2 mouseTarget)
         {
-            if (!isActiveAndEnabled || player == null) return false;
+            if (_levelPlacementLocked || !isActiveAndEnabled || player == null) return false;
             if (side != CaptureGroupSide.A && side != CaptureGroupSide.B) return false;
 
             var controller = player.GetComponent<PlayerController2D>();
@@ -915,6 +916,76 @@ namespace Platformer
             return Mathf.Max(0.01f, placementMissDistanceFallback);
         }
 
+        /// <summary>旧关卡卸载前关闭门和捕获，回收子弹并解除旧地形引用。</summary>
+        public void PrepareForLevelTransition()
+        {
+            _levelPlacementLocked = true;
+            enabled = false;
+            CacheGroups();
+
+            if (_terrainCarver == null) _terrainCarver = GetComponent<PortalTerrainCarver>();
+            if (_terrainCarver != null) _terrainCarver.UnbindLevel();
+
+            ClosePortalsForLevel();
+            ResetLevelTransientState();
+            if (_projectileSystem == null) _projectileSystem = GetComponent<PortalProjectileSystem>();
+            if (_projectileSystem != null)
+            {
+                _projectileSystem.ReleaseAllProjectiles();
+                _projectileSystem.enabled = false;
+            }
+        }
+
+        /// <summary>绑定新地形后以双门关闭、无冷却、无扫掠快照的状态开始关卡。</summary>
+        public void StartLevel(Tilemap levelTerrain)
+        {
+            CacheGroups();
+            ClosePortalsForLevel();
+            ResetLevelTransientState();
+            EnsureTerrainCarver();
+
+            if (_terrainCarver != null)
+            {
+                if (carveTerrain) _terrainCarver.BindLevel(levelTerrain);
+                else _terrainCarver.UnbindLevel();
+            }
+
+            if (_projectileSystem == null) _projectileSystem = GetComponent<PortalProjectileSystem>();
+            if (_projectileSystem != null) _projectileSystem.enabled = true;
+
+            _levelPlacementLocked = false;
+            enabled = true;
+            if (_terrainCarver != null) _terrainCarver.enabled = carveTerrain;
+
+            PushPlayerToGroups();
+            PushViewSettingsToGroups();
+            IgnorePlayerBodyCollision();
+            ResetMotionTracking();
+        }
+
+        void ClosePortalsForLevel()
+        {
+            if (_groupA != null) _groupA.gameObject.SetActive(false);
+            if (_groupB != null) _groupB.gameObject.SetActive(false);
+            SetGateActive(_gateA, false);
+            SetGateActive(_gateB, false);
+        }
+
+        void ResetLevelTransientState()
+        {
+            _cooldown = 0f;
+            _cooldownEntry = null;
+            _forceCapture = false;
+            _wasLinked = false;
+            _lastPlayer = null;
+            _automaticViewSource = null;
+            SelectedPortal = null;
+            _previousPlayerPosition = Vector2.zero;
+            _observedPlayerRevision = 0;
+            _hasPlayerBaseline = false;
+            ResetMotionTracking();
+        }
+
         /// <summary>把绑定的玩家实例下发给本对传送门下的每一个 CaptureDisplayGroup。</summary>
         public void PushPlayerToGroups()
         {
@@ -1089,7 +1160,7 @@ namespace Platformer
         /// </summary>
         public void SetPortalTerrainState(CaptureDisplayGroup group, bool open)
         {
-            if (!carveTerrain) return;
+            if (_levelPlacementLocked || !carveTerrain || !isActiveAndEnabled) return;
             if (!gameObject.scene.IsValid() || !gameObject.scene.isLoaded) return;
 
             EnsureTerrainCarver();
@@ -1117,7 +1188,10 @@ namespace Platformer
             _terrainCarver.carveWidth = Mathf.Max(0.01f, carveWidth);
             _terrainCarver.carveFrontMargin = Mathf.Max(0f, carveFrontMargin);
             _terrainCarver.carveTopMargin = Mathf.Max(0f, carveTopMargin);
-            _terrainCarver.enabled = true;
+
+            bool canRun = isActiveAndEnabled && !_levelPlacementLocked;
+            _terrainCarver.enabled = canRun;
+            if (!canRun) return;
 
             if (_groupA != null)
                 _terrainCarver.SetPortal(_groupA, IsPortalActive(_groupA));
@@ -1127,6 +1201,12 @@ namespace Platformer
 
         void SyncTerrainCarverPortals()
         {
+            if (_levelPlacementLocked)
+            {
+                if (_terrainCarver != null) _terrainCarver.enabled = false;
+                return;
+            }
+
             if (!carveTerrain)
             {
                 if (_terrainCarver != null) _terrainCarver.enabled = false;
@@ -1145,6 +1225,12 @@ namespace Platformer
 
         void SyncTerrainCarver()
         {
+            if (_levelPlacementLocked)
+            {
+                if (_terrainCarver != null) _terrainCarver.enabled = false;
+                return;
+            }
+
             if (!carveTerrain)
             {
                 if (_terrainCarver != null && _terrainCarver.enabled)

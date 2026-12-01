@@ -209,6 +209,27 @@ namespace Platformer
             _initialized = true;
         }
 
+        /// <summary>保留外部设置的相机位姿，只清除旧平滑惯性并重新同步相对角。</summary>
+        public override void ResetAfterExternalMove()
+        {
+            _visual = GetVisual();
+            if (_visual == null)
+            {
+                _initialized = false;
+                return;
+            }
+
+            float playerAngle = Mathf.DeltaAngle(0f, _visual.eulerAngles.z);
+            float cameraAngle = Mathf.DeltaAngle(0f, transform.eulerAngles.z);
+            _relativeAngle = Mathf.DeltaAngle(playerAngle, cameraAngle);
+            _relativeAngleVelocity = 0f;
+            _previousPlayerAngle = playerAngle;
+            _followVelocity = Vector3.zero;
+            _lookAhead = 0f;
+            _lookAheadVelocity = 0f;
+            _initialized = true;
+        }
+
         /// <summary>立即把相机对准目标（不做平滑），并同步旋转。</summary>
         public override void SnapToTarget()
         {

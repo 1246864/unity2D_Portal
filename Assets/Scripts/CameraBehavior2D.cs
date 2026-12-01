@@ -51,7 +51,7 @@ namespace Platformer
 
         protected virtual void LateUpdate()
         {
-            if (Owner != null && Owner.ActiveBehavior != this) return;
+            if (Owner != null && (!Owner.isActiveAndEnabled || Owner.ActiveBehavior != this)) return;
 
             if (Owner != null && Owner.TryApplyPendingTeleport(out CameraTeleportContext context))
             {
@@ -71,6 +71,11 @@ namespace Platformer
         }
 
         public virtual void SnapToTarget()
+        {
+        }
+
+        /// <summary>外部已同时移动玩家与相机后，同步行为状态但不改变当前相机位姿。</summary>
+        public virtual void ResetAfterExternalMove()
         {
         }
     }

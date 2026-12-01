@@ -203,7 +203,7 @@ namespace Platformer
             return true;
         }
 
-        void ClearPendingTeleport()
+        protected void ClearPendingTeleport()
         {
             _pendingTeleport = null;
         }
@@ -211,6 +211,13 @@ namespace Platformer
         public void SnapCameraToTarget()
         {
             if (activeBehavior != null) activeBehavior.SnapToTarget();
+        }
+
+        /// <summary>清除跨关卡禁止保留的相机传送与投影镜像状态。</summary>
+        public virtual void ResetForLevel()
+        {
+            ClearPendingTeleport();
+            SetCameraMirrored(false);
         }
 
         /// <summary>从二维相机矩阵提取位置、Z 旋转和缩放。</summary>

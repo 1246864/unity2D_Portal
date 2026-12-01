@@ -1603,6 +1603,62 @@ namespace Platformer
             _spawnPoint = worldPosition;
         }
 
+        /// <summary>切关期间同时停止控制器更新和刚体模拟。</summary>
+        public void FreezeForLevelTransition()
+        {
+            if (_rb == null) _rb = GetComponent<Rigidbody2D>();
+            enabled = false;
+            if (_rb == null) return;
+
+            _rb.velocity = Vector2.zero;
+            _rb.angularVelocity = 0f;
+            _rb.simulated = false;
+        }
+
+        /// <summary>按新关卡出生点重置输入、动作、接触、旋转和显示状态；保持冻结直到恢复。</summary>
+        public void ResetForLevel(Vector3 spawnPosition, float levelFallLimitY)
+        {
+            _spawnPoint = spawnPosition;
+            fallLimitY = levelFallLimitY;
+            _manualInput = false;
+            _moveInput = 0f;
+            _jumpHeld = false;
+            _jumpReleasePending = false;
+            _jumpBufferCounter = 0f;
+            _coyoteCounter = 0f;
+            invertHorizontalInput = false;
+
+            TeleportCore(spawnPosition);
+            ResetToPlayerActions();
+            _groundNormal = Vector2.up;
+            IsGrounded = false;
+            VelocityBeforePhysics = Vector2.zero;
+            _isRealigning = false;
+            _realignElapsed = 0f;
+            _realignStartAngle = 0f;
+            ApplyRotation(0f);
+            if (_sr != null)
+            {
+                _sr.flipX = false;
+                _sr.flipY = false;
+            }
+
+            if (_rb != null)
+            {
+                _rb.velocity = Vector2.zero;
+                _rb.angularVelocity = 0f;
+                _rb.simulated = false;
+            }
+        }
+
+        /// <summary>新关卡准备完成后恢复物理和控制器。</summary>
+        public void ResumeForLevel()
+        {
+            if (_rb == null) _rb = GetComponent<Rigidbody2D>();
+            if (_rb != null) _rb.simulated = true;
+            enabled = true;
+        }
+
         #endregion
 
         #region 场景辅助线
