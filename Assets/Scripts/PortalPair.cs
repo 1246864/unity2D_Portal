@@ -63,6 +63,10 @@ namespace Platformer
         [Tooltip("下遮罩相对门中心的 Y 偏移（世界单位）；两扇门共用")]
         public float maskBottomOffset = -1.5f;
 
+        [InspectorName("门口开放区半宽")]
+        [Tooltip("玩家位于门洞最高点与最低点之间，且到门中心局部 Y 轴的距离小于该值时，保持画面显示并关闭补墙；0 = 关闭此规则；两扇门共用")]
+        [Min(0f)] public float openingKeepOpenHalfWidth = 0.5f;
+
         [Header("传送门画面尺寸")]
         [InspectorName("使用动态画面尺寸")]
         [Tooltip("关闭：使用固定 captureWidth × captureHeight；开启：使用主相机视野 × cameraSizeMultiplier")]

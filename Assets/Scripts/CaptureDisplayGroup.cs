@@ -267,7 +267,7 @@ namespace Platformer
         /// <summary>玩家的 Transform（未下发玩家时为 null）。</summary>
         public Transform PlayerTransform => player != null ? player.transform : null;
 
-        /// <summary>与 output 显隐、补墙碰撞共用的门后半平面判断。</summary>
+        /// <summary>与 output 显隐、补墙碰撞共用的门后判断；门口开放区内始终视为门前。</summary>
         internal bool IsPlayerBehind
         {
             get
@@ -278,7 +278,23 @@ namespace Platformer
 
                 Vector3 anchor = _viewAnchor != null ? _viewAnchor.position : transform.position;
                 Vector3 toPlayer = currentPlayer.position - anchor;
-                return Vector3.Dot(OpeningDirection, toPlayer) <= 0f;
+                Vector3 opening = OpeningDirection;
+
+                // 过门洞最高点、最低点且平行于开口向量的两条线构成高度范围；
+                // 到门中心局部 Y 轴的距离即沿开口向量计算的绝对偏移。
+                PortalPair pair = Pair;
+                float top = pair != null ? pair.maskTopOffset : PortalHeight * 0.5f;
+                float bottom = pair != null ? pair.maskBottomOffset : -PortalHeight * 0.5f;
+                float localY = Vector3.Dot(transform.up, toPlayer);
+                float axisDistance = Mathf.Abs(Vector3.Dot(opening, toPlayer));
+                float keepOpenHalfWidth = pair != null ? pair.openingKeepOpenHalfWidth : 0.5f;
+                bool insideOpeningKeepOpenZone =
+                    localY >= Mathf.Min(bottom, top) &&
+                    localY <= Mathf.Max(bottom, top) &&
+                    axisDistance < keepOpenHalfWidth;
+                if (insideOpeningKeepOpenZone) return false;
+
+                return Vector3.Dot(opening, toPlayer) <= 0f;
             }
         }
 
