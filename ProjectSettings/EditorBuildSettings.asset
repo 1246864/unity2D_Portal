@@ -9,6 +9,12 @@ EditorBuildSettings:
     path: Assets/Scenes/GameCore/Core.unity
     guid: 4c7a1b29f12e4b2ea4db29905d34a110
   - enabled: 1
+    path: Assets/Scenes/GameCore/Level01.unity
+    guid: 56d8191f45f532c4981c6d862d6567ce
+  - enabled: 1
+    path: Assets/Scenes/GameCore/TEST.unity
+    guid: 040a542db4f1bb44dbe5d600e3cf1e59
+  - enabled: 1
     path: Assets/Scenes/GameCore/PrototypeLevel01.unity
     guid: 4c7a1b29f12e4b2ea4db29905d34a111
   - enabled: 1

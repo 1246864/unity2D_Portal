@@ -29,14 +29,14 @@ namespace GameCore
         [Tooltip("除玩家、主相机和传送门对外，需要随关卡统一启停的通用预制体根对象")]
         [SerializeField] GameObject[] additionalCommonObjects = new GameObject[0];
 
-        [Header("静态关卡列表（只填场景名）")]
-        [InspectorName("关卡场景名列表")]
-        [Tooltip("按顺序填写构建设置中的场景名；玩家到达出口后进入列表中的下一关")]
+        [Header("静态关卡列表（场景资源路径）")]
+        [InspectorName("关卡场景路径列表")]
+        [Tooltip("按顺序填写构建设置中的场景资源路径；兼容旧场景名。玩家到达出口后进入列表中的下一关")]
         [SerializeField] string[] levelSceneNames =
         {
-            "PrototypeLevel01",
-            "PrototypeLevel02",
-            "PrototypeLevel03"
+            "Assets/Scenes/GameCore/PrototypeLevel01.unity",
+            "Assets/Scenes/GameCore/PrototypeLevel02.unity",
+            "Assets/Scenes/GameCore/PrototypeLevel03.unity"
         };
         [InspectorName("启动时加载第一关")]
         [Tooltip("进入播放模式后自动加载关卡场景名列表中的第一关")]
@@ -86,7 +86,7 @@ namespace GameCore
             LoadLevel(levelSceneNames[index]);
         }
 
-        /// <summary>卸载当前关卡后，按场景名 Additive 加载并进入目标关卡。</summary>
+        /// <summary>卸载当前关卡后，按场景资源路径或旧场景名 Additive 加载并进入目标关卡。</summary>
         public void LoadLevel(string sceneName)
         {
             if (_transitioning) return;
@@ -156,24 +156,21 @@ namespace GameCore
             yield return null;
             yield return UnloadCurrentLevelRoutine();
 
-            if (SceneManager.GetSceneByName(sceneName).isLoaded)
+            Scene level = FindLoadedScene(sceneName);
+            if (!level.isLoaded)
             {
-                Debug.LogError($"[GameCore] 场景已经加载，不能重复 Additive 加载：{sceneName}。", this);
-                FinishTransition();
-                yield break;
+                AsyncOperation load = SceneManager.LoadSceneAsync(sceneName, LoadSceneMode.Additive);
+                if (load == null)
+                {
+                    Debug.LogError($"[GameCore] 无法加载场景，请检查 Build Settings：{sceneName}。", this);
+                    FinishTransition();
+                    yield break;
+                }
+
+                yield return load;
+                level = FindLoadedScene(sceneName);
             }
 
-            AsyncOperation load = SceneManager.LoadSceneAsync(sceneName, LoadSceneMode.Additive);
-            if (load == null)
-            {
-                Debug.LogError($"[GameCore] 无法加载场景，请检查 Build Settings：{sceneName}。", this);
-                FinishTransition();
-                yield break;
-            }
-
-            yield return load;
-
-            Scene level = SceneManager.GetSceneByName(sceneName);
             if (!level.IsValid() || !level.isLoaded)
             {
                 Debug.LogError($"[GameCore] 场景加载完成后无效：{sceneName}。", this);
@@ -182,9 +179,11 @@ namespace GameCore
             }
 
             CoreLevelContext context = FindLevelContext(level);
-            if (context == null || context.SpawnPoint == null)
+            if (context == null || context.SpawnPoint == null || context.LevelExit == null)
             {
-                Debug.LogError($"[GameCore] {sceneName} 缺少 CoreLevelContext 或 SpawnPoint。", this);
+                Debug.LogError(
+                    $"[GameCore] {sceneName} 缺少完整的 LevelEndpoints 预制体（CoreLevelContext、SpawnPoint 或 LevelExit）。",
+                    this);
                 _currentLevel = level;
                 _currentLevelName = sceneName;
                 _currentLevelIndex = FindLevelIndex(sceneName);
@@ -330,14 +329,31 @@ namespace GameCore
             _currentLevelIndex = -1;
         }
 
+        static Scene FindLoadedScene(string sceneNameOrPath)
+        {
+            Scene byPath = SceneManager.GetSceneByPath(sceneNameOrPath);
+            return byPath.IsValid() ? byPath : SceneManager.GetSceneByName(sceneNameOrPath);
+        }
+
         static CoreLevelContext FindLevelContext(Scene level)
         {
+            CoreLevelContext result = null;
             foreach (GameObject root in level.GetRootGameObjects())
             {
-                CoreLevelContext context = root.GetComponentInChildren<CoreLevelContext>(true);
-                if (context != null) return context;
+                foreach (CoreLevelContext context in root.GetComponentsInChildren<CoreLevelContext>(true))
+                {
+                    if (result == null)
+                    {
+                        result = context;
+                        continue;
+                    }
+
+                    if (result == context) continue;
+                    Debug.LogError($"[GameCore] {level.name} 包含多个 CoreLevelContext，每关只能放一个 LevelEndpoints。", context);
+                    return null;
+                }
             }
-            return null;
+            return result;
         }
 
         static Tilemap ResolveTerrain(Scene level, CoreLevelContext context)
@@ -388,6 +404,13 @@ namespace GameCore
             for (int i = 0; i < levelSceneNames.Length; i++)
             {
                 if (levelSceneNames[i] == sceneName) return i;
+            }
+
+            // 兼容直接调用 LoadLevel("Level01") 和旧的纯场景名列表。
+            string fileName = System.IO.Path.GetFileNameWithoutExtension(sceneName);
+            for (int i = 0; i < levelSceneNames.Length; i++)
+            {
+                if (System.IO.Path.GetFileNameWithoutExtension(levelSceneNames[i]) == fileName) return i;
             }
             return -1;
         }

@@ -23,7 +23,7 @@ namespace GameCore.Editor
             EditorGUILayout.Space();
             EditorGUILayout.LabelField("静态关卡列表", EditorStyles.boldLabel);
             EditorGUILayout.HelpBox(
-                "将场景资源拖入对应槽位。实际保存的仍是场景名字符串，加载顺序与此列表一致。",
+                "将场景资源拖入对应槽位。保存完整资源路径以避免同名场景冲突；旧场景名仍兼容，加载顺序与此列表一致。",
                 MessageType.Info);
 
             int newSize = EditorGUILayout.IntField(
@@ -38,7 +38,7 @@ namespace GameCore.Editor
                 SceneAsset current = FindSceneAsset(element.stringValue);
                 EditorGUI.BeginChangeCheck();
                 var selected = (SceneAsset)EditorGUILayout.ObjectField(
-                    new GUIContent($"关卡 {i + 1}", "拖入场景资源，自动记录其场景名"),
+                    new GUIContent($"关卡 {i + 1}", "拖入场景资源，自动记录其完整资源路径"),
                     current,
                     typeof(SceneAsset),
                     false);
@@ -47,7 +47,7 @@ namespace GameCore.Editor
                 {
                     element.stringValue = selected == null
                         ? string.Empty
-                        : Path.GetFileNameWithoutExtension(AssetDatabase.GetAssetPath(selected));
+                        : AssetDatabase.GetAssetPath(selected);
                 }
             }
             EditorGUI.indentLevel--;
@@ -55,14 +55,17 @@ namespace GameCore.Editor
             serializedObject.ApplyModifiedProperties();
         }
 
-        static SceneAsset FindSceneAsset(string sceneName)
+        static SceneAsset FindSceneAsset(string sceneNameOrPath)
         {
-            if (string.IsNullOrEmpty(sceneName)) return null;
+            if (string.IsNullOrEmpty(sceneNameOrPath)) return null;
 
-            foreach (string guid in AssetDatabase.FindAssets($"\"{sceneName}\" t:Scene"))
+            var byPath = AssetDatabase.LoadAssetAtPath<SceneAsset>(sceneNameOrPath);
+            if (byPath != null) return byPath;
+
+            foreach (string guid in AssetDatabase.FindAssets($"\"{sceneNameOrPath}\" t:Scene"))
             {
                 string path = AssetDatabase.GUIDToAssetPath(guid);
-                if (Path.GetFileNameWithoutExtension(path) == sceneName)
+                if (Path.GetFileNameWithoutExtension(path) == sceneNameOrPath)
                     return AssetDatabase.LoadAssetAtPath<SceneAsset>(path);
             }
             return null;
