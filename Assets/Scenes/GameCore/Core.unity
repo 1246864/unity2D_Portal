@@ -178,7 +178,7 @@ Camera:
   far clip plane: 100
   field of view: 60
   orthographic: 1
-  orthographic size: 9
+  orthographic size: 12
   m_Depth: 0
   m_CullingMask:
     serializedVersion: 2
@@ -351,7 +351,7 @@ MonoBehaviour:
   - {fileID: 1112490348}
   - {fileID: 2093848872}
   levelSceneNames:
-  - Assets/Scenes/GameCore/Level01.unity
+  - Assets/Scenes/GameCore/PrototypeLevel03.unity
   - Assets/Scenes/GameCore/TEST.unity
   - Assets/Scenes/GameCore/PrototypeLevel03.unity
   loadFirstLevelOnStart: 1
@@ -369,7 +369,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 3184768329360707786, guid: d72febf9d1549604bafb6094dc94b32e, type: 3}
       propertyPath: m_LocalPosition.y
-      value: 0.76
+      value: 31.6
       objectReference: {fileID: 0}
     m_RemovedComponents: []
     m_RemovedGameObjects: []
@@ -501,7 +501,7 @@ PrefabInstance:
       objectReference: {fileID: 30762816}
     - target: {fileID: 1336402825995278629, guid: dd89eee2e2d96a44182ae654f48d9c87, type: 3}
       propertyPath: gateContactOffset
-      value: 0.2
+      value: 0
       objectReference: {fileID: 0}
     - target: {fileID: 1336402825995278629, guid: dd89eee2e2d96a44182ae654f48d9c87, type: 3}
       propertyPath: openingKeepOpenHalfWidth
